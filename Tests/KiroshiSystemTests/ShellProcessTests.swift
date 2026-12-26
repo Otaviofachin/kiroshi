@@ -1,0 +1,91 @@
+import KiroshiCore
+import XCTest
+@testable import KiroshiSystem
+
+final class ShellProcessTests: XCTestCase {
+    func testEnvironmentForAGraphicalApp() throws {
+        let home = try TestHome()
+        let environment = ["SHELL": "/bin/zsh", "HOME": home.url.path, "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "cli", "TMUX": "x", "TERM_SESSION_ID": "y"]
+        let launch = shellLaunch(paneID: UUID(), environment: environment, integration: home.support)
+        XCTAssertEqual(launch.executable, "/bin/zsh")
+        XCTAssertEqual(launch.execName, "-zsh")
+        XCTAssertTrue(launch.hasIntegration)
+        XCTAssertEqual(launch.environment["TERM"], "xterm-256color")
+        XCTAssertEqual(launch.environment["TERM_PROGRAM"], "Kiroshi")
+        XCTAssertEqual(launch.environment["COLORTERM"], "truecolor")
+        for leftover in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "TMUX", "TERM_SESSION_ID"] {
+            XCTAssertNil(launch.environment[leftover], leftover)
+        }
+        XCTAssertTrue(try XCTUnwrap(launch.environment["LANG"]).hasSuffix(".UTF-8"))
+    }
+
+    func testAnInvalidSystemLocaleFallsBackToEnglish() {
+        XCTAssertEqual(shellLanguage(systemLocale: "pt_BR"), "pt_BR.UTF-8")
+        XCTAssertEqual(shellLanguage(systemLocale: "en_XX"), "en_US.UTF-8")
+    }
+
+    func testOtherShellsRunWithoutIntegration() throws {
+        let launch = try TestHome().launch(shell: "/bin/bash")
+        XCTAssertEqual(launch.execName, "-bash")
+        XCTAssertFalse(launch.hasIntegration)
+        XCTAssertNil(launch.environment["ZDOTDIR"])
+    }
+
+    func testIntegrationCanBeTurnedOff() {
+        let launch = shellLaunch(paneID: UUID(), environment: ["SHELL": "/bin/zsh"], integration: nil)
+        XCTAssertFalse(launch.hasIntegration)
+        XCTAssertNil(launch.environment["ZDOTDIR"])
+    }
+
+    func testInvalidProcessIDsNeverBecomeSignals() {
+        XCTAssertEqual(hangUpTargets(shell: 0, foreground: -1), [])
+        XCTAssertEqual(hangUpTargets(shell: 1, foreground: 1), [])
+        XCTAssertEqual(hangUpTargets(shell: 500, foreground: 500), [500])
+        XCTAssertEqual(hangUpTargets(shell: 500, foreground: 620), [620, 500])
+    }
+
+    func testKnowsWhetherACommandIsRunningAndWhere() throws {
+        let home = try TestHome(files: ["web/nada": ""])
+        let shell = TestShell(home.launch(shell: "/bin/bash"), folder: home.url.path)
+        XCTAssertTrue(shell.wait { shell.process.folder == home.url.path })
+        XCTAssertFalse(shell.process.isBusy)
+        shell.type("cd web; sleep 30")
+        XCTAssertTrue(shell.wait { shell.process.isBusy })
+        XCTAssertEqual(shell.process.folder, home.url.path + "/web")
+    }
+
+    func testEndKillsTheRunningCommandToo() async throws {
+        let home = try TestHome()
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        shell.type("sleep 61.37")
+        XCTAssertTrue(shell.wait { shell.process.isBusy })
+        let started = Date()
+        await shell.process.end(gracePeriod: .seconds(3))
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+        XCTAssertEqual(try runningProcesses(matching: "sleep 61.37"), 0)
+    }
+
+    func testEndForcesAProcessThatIgnoresHangUp() async throws {
+        let home = try TestHome()
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        shell.type("sh -c 'trap \"\" HUP; sleep 62.41; true'")
+        XCTAssertTrue(shell.wait { (try? runningProcesses(matching: "sleep 62.41")) ?? 0 > 0 })
+        let started = Date()
+        await shell.process.end(gracePeriod: .milliseconds(300))
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+        XCTAssertEqual(try runningProcesses(matching: "sleep 62.41"), 0)
+    }
+
+    private func runningProcesses(matching pattern: String) throws -> Int {
+        let output = Pipe(), process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/pgrep")
+        process.arguments = ["-f", "^\(pattern)"]
+        process.standardOutput = output
+        try process.run()
+        process.waitUntilExit()
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        return text.split(separator: "\n").count
+    }
+}

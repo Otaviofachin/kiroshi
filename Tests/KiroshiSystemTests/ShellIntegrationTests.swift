@@ -1,0 +1,117 @@
+import KiroshiCore
+import XCTest
+@testable import KiroshiSystem
+
+final class ShellIntegrationTests: XCTestCase {
+    private static let fakeClaude = "#!/bin/sh\nprintf 'ARGS:'; printf '[%s]' \"$@\"; echo\n"
+
+    func testUserConfigurationStillLoads() throws {
+        let home = try TestHome(files: [
+            ".zshenv": "export FROM_ENV=1", ".zprofile": "export FROM_PROFILE=2", ".zshrc": "FROM_RC=3; PROMPT='meu> '",
+        ])
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run("echo \"r=$FROM_ENV$FROM_PROFILE$FROM_RC h=${HISTFILE:h} z=[$ZDOTDIR]\""), 0)
+        XCTAssertTrue(shell.wait { shell.screen.contains("r=123 h=\(home.url.path) z=[]") }, shell.screen)
+        XCTAssertTrue(shell.screen.contains("meu>"))
+    }
+
+    func testCustomConfigurationFolderIsRespected() throws {
+        let home = try TestHome(files: [".zshenv": "export ZDOTDIR=$HOME/config", "config/.zshrc": "FROM_CONFIG=1"])
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run("[[ $FROM_CONFIG == 1 ]]"), 0)
+    }
+
+    func testReportsFolderDuringACommandLine() throws {
+        let home = try TestHome(files: ["pasta com ç/nada": ""])
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertTrue(shell.signals.contains(.folder(home.url.path)))
+        shell.type("cd 'pasta com ç' && sleep 30")
+        XCTAssertTrue(shell.wait { shell.signals.last == .folder(home.url.path + "/pasta com ç") }, "\(shell.signals)")
+    }
+
+    func testReportsCommandsAndExitCodes() throws {
+        let home = try TestHome()
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run("sh -c 'exit 7' 'é 100%'"), 7)
+        XCTAssertTrue(shell.signals.contains(.commandStarted("sh -c 'exit 7' 'é 100%'")), "\(shell.signals)")
+    }
+
+    func testReadyComesOnceAndAfterTheUserConfiguration() throws {
+        let home = try TestHome(files: [".zshrc": "sleep 0.3"])
+        let started = Date()
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertGreaterThan(Date().timeIntervalSince(started), 0.3)
+        _ = shell.run("true")
+        _ = shell.run("true")
+        XCTAssertEqual(shell.signals.filter { $0 == .ready }.count, 1)
+    }
+
+    func testClaudeReceivesTheKiroshiSettings() throws {
+        let home = try TestHome()
+        try home.write(Self.fakeClaude, to: "bin/claude", executable: true)
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run("claude -c 'oi tudo'"), 0)
+        let expected = "ARGS:[--settings][\(home.support.claudeSettings.path)][-c][oi tudo]"
+        XCTAssertTrue(shell.wait { shell.screen.replacingOccurrences(of: "\n", with: "").contains(expected) }, shell.screen)
+    }
+
+    func testTheUsersOwnSettingsWin() throws {
+        let home = try TestHome()
+        try home.write(Self.fakeClaude, to: "bin/claude", executable: true)
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run("claude --settings meu.json"), 0)
+        XCTAssertEqual(shell.run("claude --settings=outro.json"), 0)
+        XCTAssertTrue(shell.wait { shell.screen.contains("ARGS:[--settings][meu.json]") }, shell.screen)
+        XCTAssertTrue(shell.wait { shell.screen.contains("ARGS:[--settings=outro.json]") }, shell.screen)
+    }
+
+    func testKeepsTheUsersOwnClaudeFunction() throws {
+        let home = try TestHome(files: [".zshrc": "claude() { echo minha }"])
+        try home.write(Self.fakeClaude, to: "bin/claude", executable: true)
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run("claude"), 0)
+        XCTAssertTrue(shell.wait { shell.screen.contains("minha") }, shell.screen)
+    }
+
+    func testMissingClaudeStaysMissing() throws {
+        let home = try TestHome()
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run("claude"), 127)
+    }
+
+    func testConversationHookWritesToTheFile() throws {
+        struct Settings: Decodable {
+            struct Matcher: Decodable { let hooks: [Hook] }
+            struct Hook: Decodable { let type: String; let command: String }
+            let hooks: [String: [Matcher]]
+        }
+        let home = try TestHome()
+        let settings = try JSONDecoder().decode(Settings.self, from: Data(contentsOf: home.support.claudeSettings))
+        XCTAssertEqual(Array(settings.hooks.keys), ["SessionStart"])
+        let hook = try XCTUnwrap(settings.hooks["SessionStart"]?.first?.hooks.first)
+        XCTAssertEqual(hook.type, "command")
+
+        let paneID = UUID()
+        let input = Pipe(), process = Process()
+        process.executableURL = URL(filePath: "/bin/sh")
+        process.arguments = ["-c", hook.command]
+        process.environment = home.launch(paneID: paneID).environment
+        process.standardInput = input
+        try process.run()
+        try input.fileHandleForWriting.write(contentsOf: Data("{\"session_id\":\"x\"}".utf8))
+        try input.fileHandleForWriting.close()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+        let saved = home.support.conversations.appending(path: "\(paneID.uuidString).json")
+        XCTAssertEqual(try String(contentsOf: saved, encoding: .utf8), "{\"session_id\":\"x\"}")
+    }
+}
