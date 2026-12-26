@@ -1,0 +1,129 @@
+import AppKit
+import KiroshiCore
+
+/// The window and every command that comes from the menus or the bar.
+final class DeskWindowController: NSWindowController, NSMenuItemValidation {
+    private static let zoomStep: CGFloat = 1.25
+
+    private let controller: DeskController
+    private let toolbar: DeskToolbar
+    private var appearanceObservation: NSKeyValueObservation?
+
+    init(controller: DeskController) {
+        self.controller = controller
+        toolbar = DeskToolbar(controller: controller)
+        super.init(window: Self.makeWindow(showing: DeskView(controller: controller)))
+        window?.toolbar = toolbar.toolbar
+        controller.confirmClosing = { [weak self] in await self?.confirmClosing($0) ?? false }
+        keepUpdated { [weak self] in
+            guard let self else { return }
+            window?.appearance = self.controller.desk.theme.appearance
+        }
+        appearanceObservation = window?.observe(\.effectiveAppearance, options: .initial) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.showTheme() }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    private static func makeWindow(showing deskView: DeskView) -> NSWindow {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Kiroshi"
+        window.isReleasedWhenClosed = false
+        window.contentMinSize = NSSize(width: 640, height: 420)
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .line
+        window.toolbarStyle = .unified
+        window.tabbingMode = .disallowed
+        window.contentView = deskView
+        window.center()
+        window.setFrameAutosaveName("Mesa")
+        return window
+    }
+
+    private var palette: Palette { .current(for: window?.effectiveAppearance ?? NSApp.effectiveAppearance) }
+
+    private func showTheme() {
+        window?.backgroundColor = palette.panel
+        toolbar.show(isDark: palette.isDark)
+    }
+
+    private func confirmClosing(_ pane: Pane) async -> Bool {
+        guard let window else { return false }
+        let alert = NSAlert()
+        alert.messageText = "Fechar \"\(pane.title)\"?"
+        alert.informativeText = "O comando em execução será encerrado."
+        alert.addButton(withTitle: "Fechar terminal")
+        alert.addButton(withTitle: "Cancelar")
+        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
+    }
+
+    // MARK: Commands
+
+    @objc func newTerminal(_ sender: NSObject?) {
+        controller.openPane()
+    }
+
+    @objc func reopenLastClosed(_ sender: NSObject?) {
+        controller.reopenLastClosed()
+    }
+
+    @objc func closeTerminal(_ sender: NSObject?) {
+        controller.focusedPaneID.map(controller.requestClose)
+    }
+
+    @objc func toggleEnlarged(_ sender: NSObject?) {
+        controller.focusedPaneID.map(controller.toggleEnlarged)
+    }
+
+    @objc func showAll(_ sender: NSObject?) {
+        controller.showAll()
+    }
+
+    @objc func zoomIn(_ sender: NSObject?) {
+        controller.zoom(by: Self.zoomStep, around: viewCenter)
+    }
+
+    @objc func zoomOut(_ sender: NSObject?) {
+        controller.zoom(by: 1 / Self.zoomStep, around: viewCenter)
+    }
+
+    @objc func toggleTheme(_ sender: NSObject?) {
+        controller.setTheme(palette.isDark ? .light : .dark)
+    }
+
+    @objc func followSystemTheme(_ sender: NSObject?) {
+        controller.setTheme(.system)
+    }
+
+    private var viewCenter: CGPoint {
+        CGPoint(x: controller.viewport.width / 2, y: controller.viewport.height / 2)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(closeTerminal(_:)), #selector(toggleEnlarged(_:)):
+            return controller.focusedPaneID != nil
+        case #selector(reopenLastClosed(_:)):
+            return !controller.desk.closedPanes.isEmpty
+        case #selector(showAll(_:)):
+            return !controller.desk.panes.isEmpty
+        case #selector(toggleTheme(_:)):
+            item.title = palette.isDark ? "Tema claro" : "Tema escuro"
+            return true
+        case #selector(followSystemTheme(_:)):
+            item.state = controller.desk.theme == .system ? .on : .off
+            return true
+        default:
+            return true
+        }
+    }
+}

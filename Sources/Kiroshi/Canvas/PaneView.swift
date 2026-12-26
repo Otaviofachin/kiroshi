@@ -1,0 +1,169 @@
+import AppKit
+import KiroshiCore
+
+/// One terminal on the desk: title, content, borders to resize and the card shown from afar.
+final class PaneView: NSView {
+    let session: PaneSession
+    private let controller: DeskController
+    private let content = ClippedView()
+    private let header = PaneHeaderView()
+    private let card = PaneCardView()
+    private let handles: [ResizeHandleView]
+
+    private var palette = Palette.light
+    private var chromeScale: CGFloat = 1
+    private var isFocused = false
+    private var showsCard = false
+    private var drag: (start: Desk, location: NSPoint, hasMoved: Bool)?
+
+    init(session: PaneSession, controller: DeskController) {
+        self.session = session
+        self.controller = controller
+        handles = ResizeHandleView.allEdges.map { ResizeHandleView(edges: $0, paneID: session.paneID, controller: controller) }
+        super.init(frame: CGRect(origin: .zero, size: PaneMetrics.defaultSize))
+        wantsLayer = true
+        layer?.shadowOffset = CGSize(width: 0, height: 5)
+        layer?.shadowRadius = 9
+        addSubview(content)
+        [session.surface.view, header, card].forEach(content.addSubview)
+        handles.forEach(addSubview)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
+            owner: self
+        ))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override var isFlipped: Bool { true }
+
+    // MARK: Drawing
+
+    func show(_ pane: Pane, isFocused: Bool, isEnlarged: Bool) {
+        self.isFocused = isFocused
+        header.show(title: pane.title, folder: session.folderLabel, path: pane.folder)
+        card.show(title: pane.title, folder: session.folderLabel)
+        handles.forEach { $0.isHidden = isEnlarged }
+        updateBorder()
+    }
+
+    func show(zoom: CGFloat, asCard: Bool) {
+        let scale = Camera(zoom: zoom).chromeScale
+        guard scale != chromeScale || asCard != showsCard else { return }
+        chromeScale = scale
+        showsCard = asCard
+        card.scale = scale
+        card.isHidden = !asCard
+        header.isHidden = asCard
+        session.surface.view.isHidden = asCard
+        updateBorder()
+        needsLayout = true
+    }
+
+    func refreshLastLine() {
+        card.lastLine = session.surface.lastLine
+    }
+
+    func apply(_ palette: Palette) {
+        self.palette = palette
+        content.layer?.backgroundColor = palette.panel.cgColor
+        layer?.shadowOpacity = palette.isDark ? 0.35 : 0.08
+        header.apply(palette)
+        card.apply(palette)
+        handles.forEach { $0.apply(palette) }
+        session.surface.apply(palette)
+        updateBorder()
+    }
+
+    private func updateBorder() {
+        content.layer?.borderWidth = chromeScale * (isFocused ? 1.5 : 1)
+        content.layer?.borderColor = (isFocused ? palette.secondary : palette.line).cgColor
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
+        super.setFrameSize(newSize)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        content.frame = bounds
+        header.frame = CGRect(x: 0, y: 0, width: bounds.width, height: PaneMetrics.headerHeight)
+        session.surface.view.frame = CGRect(
+            x: 0, y: PaneMetrics.headerHeight,
+            width: bounds.width, height: bounds.height - PaneMetrics.headerHeight
+        )
+        card.frame = bounds
+        handles.forEach { $0.place(in: bounds, scale: chromeScale) }
+        layer?.shadowPath = CGPath(
+            roundedRect: bounds, cornerWidth: PaneMetrics.cornerRadius, cornerHeight: PaneMetrics.cornerRadius, transform: nil
+        )
+    }
+
+    // MARK: Mouse on the title or on the card
+
+    override func cursorUpdate(with event: NSEvent) {
+        (showsCard ? NSCursor.pointingHand : .arrow).set()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        handles.forEach { $0.isMarkVisible = true }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        handles.forEach { $0.isMarkVisible = false }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let isOnTitle = convert(event.locationInWindow, from: nil).y < PaneMetrics.headerHeight
+        guard showsCard || isOnTitle else { return }
+        if event.clickCount == 2, !showsCard {
+            controller.toggleEnlarged(session.paneID)
+        } else if controller.enlargedPaneID == nil {
+            drag = (controller.desk, event.locationInWindow, false)
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let delta = dragDistance(to: event) else { return }
+        controller.move([session.paneID], from: drag?.start ?? controller.desk, by: delta)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { drag = nil }
+        guard let drag, !drag.hasMoved, showsCard else { return }
+        controller.focus(session.paneID)
+    }
+
+    /// Nil while the mouse has barely moved, so a click with a shaky hand is still a click.
+    private func dragDistance(to event: NSEvent) -> CGSize? {
+        guard let drag else { return nil }
+        let distance = CGSize(width: event.locationInWindow.x - drag.location.x, height: drag.location.y - event.locationInWindow.y)
+        guard drag.hasMoved || hypot(distance.width, distance.height) >= 4 else { return nil }
+        self.drag?.hasMoved = true
+        let zoom = controller.desk.camera.zoom
+        return CGSize(width: distance.width / zoom, height: distance.height / zoom)
+    }
+}
+
+/// Rounds the corners of everything inside a pane.
+private final class ClippedView: NSView {
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = PaneMetrics.cornerRadius
+        layer?.masksToBounds = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override var isFlipped: Bool { true }
+}

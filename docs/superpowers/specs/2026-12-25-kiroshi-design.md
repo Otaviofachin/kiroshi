@@ -207,7 +207,15 @@ Passa se:
 - selecionar texto com o mouse funcionar fora de 100%;
 - `claude`, `vim` e `top` funcionarem normalmente.
 
-Se falhar: terminal vivo só em 100% e imagem estática nos outros níveis de zoom. Se ainda assim não servir, reavaliar o motor do Ghostty.
+**Resultado (26/12/2026, MacBook Air, tela de 60 Hz):** aprovado. 10 terminais de 81 × 26, zoom e arraste por 10 s.
+
+| Técnica | Quadros acima de 33 ms | Percentil 95 | CPU do app |
+|---|---|---|---|
+| Câmera por `bounds`, CoreGraphics | 0,18% | 22,0 ms | 62% |
+| **Câmera por `bounds`, Metal** | **0%** | **16,7 ms** | **23%** |
+| `NSScrollView` com ampliação, Metal | 0% | 16,7 ms | 20% |
+
+Escolha: câmera por `bounds` com Metal, porque a mesa não tem tamanho fixo. O CPU é praticamente igual ao do `NSScrollView`. Com `metalScaleFactorOverride` acompanhando o zoom, o texto fica nítido em 70%, 100% e 160%, e a seleção com o mouse acerta nos três. Se o Metal não estiver disponível, o app usa CoreGraphics.
 
 ### 1. Terminais na mesa
 
