@@ -5,8 +5,10 @@ import KiroshiSystem
 
 /// A terminal that only records what it was asked to do.
 final class FakeSurface: TerminalSurface {
-    let view: NSView = FocusableView()
-    var focusTarget: NSView { view }
+    private let focusable = FocusableView()
+    var view: NSView { focusable }
+    var focusTarget: NSView { focusable }
+    var keys: [String] { focusable.keys }
     var onEvent: ((SurfaceEvent) -> Void)?
     var process: ShellProcess?
     var lastLine = ""
@@ -35,7 +37,9 @@ final class FakeSurface: TerminalSurface {
 }
 
 private final class FocusableView: NSView {
+    private(set) var keys: [String] = []
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {}
+    override func keyDown(with event: NSEvent) { keys.append(event.charactersIgnoringModifiers ?? "") }
 }

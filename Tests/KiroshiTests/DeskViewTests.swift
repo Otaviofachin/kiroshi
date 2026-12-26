@@ -115,6 +115,78 @@ final class DeskViewTests: XCTestCase {
         XCTAssertFalse(controller.desk.camera.showsCards)
     }
 
+    // MARK: Groups
+
+    func testShiftClickSelectsAndAPlainClickForgets() async throws {
+        send(.leftMouseDown, CGPoint(x: 100, y: 35), modifiers: .shift)
+        send(.leftMouseDown, CGPoint(x: 600, y: 200), modifiers: .shift)
+        XCTAssertEqual(controller.selection, Set(ids))
+        XCTAssertEqual(menuTitles(at: CGPoint(x: 600, y: 200)), ["Criar grupo com 2 terminais…", "Limpar seleção"])
+        try await click(600, 700)
+        XCTAssertEqual(controller.selection, [])
+    }
+
+    func testShiftClickInTheTerminalInUseBelongsToItsText() async throws {
+        try await click(200, 200)
+        send(.leftMouseDown, CGPoint(x: 200, y: 200), modifiers: .shift)
+        XCTAssertEqual(controller.selection, [])
+        send(.leftMouseDown, CGPoint(x: 600, y: 200), modifiers: .shift)
+        send(.leftMouseDown, CGPoint(x: 200, y: 200), modifiers: .shift)
+        XCTAssertEqual(controller.selection, Set(ids), "Com a seleção começada, o clique soma")
+    }
+
+    func testTheMenuDependsOnWhatIsUnderThePointer() async throws {
+        XCTAssertEqual(menuTitles(at: CGPoint(x: 100, y: 200)), ["Ampliar", "Criar grupo…", "Renomear…", "Duplicar", "Fechar"])
+        controller.createGroup(with: [ids[0]], name: "Feature")
+        try await Task.sleep(for: .milliseconds(260))
+        XCTAssertEqual(menuTitles(at: onScreen(100, 200)), ["Ampliar", "Tirar do grupo", "Renomear…", "Duplicar", "Fechar"])
+        XCTAssertEqual(menuTitles(at: onScreen(600, 200)), [
+            "Ampliar", "Criar grupo…", "Mover para Feature", "Renomear…", "Duplicar", "Fechar",
+        ])
+        XCTAssertEqual(menuTitles(at: onScreen(100, 330)), ["Novo terminal no grupo", "Renomear…", "Desagrupar"])
+        XCTAssertEqual(menuTitles(at: onScreen(600, 700)), ["Terminal", "Criar atalho…", "Reabrir o último fechado"])
+    }
+
+    func testDraggingTheGroupNameMovesEveryTerminalOfTheGroup() async throws {
+        controller.createGroup(with: ids, name: "Feature")
+        try await Task.sleep(for: .milliseconds(260))
+        let frames = controller.desk.panes.map(\.frame)
+        let title = onScreen(20, -12)
+        try await drag(from: title, to: CGPoint(x: title.x + 40, y: title.y + 30))
+        XCTAssertEqual(controller.desk.panes.map(\.frame), frames.map { $0.offsetBy(dx: 40, dy: 30) })
+    }
+
+    func testCommandZUndoesTheDeskUntilTheUserTypes() async throws {
+        try await drag(from: CGPoint(x: 100, y: 35), to: CGPoint(x: 150, y: 435))
+        let terminal = try XCTUnwrap(controller.sessions[ids[0]]?.surface as? FakeSurface)
+        XCTAssertTrue(window.firstResponder === terminal.focusTarget)
+        press("z", .command)
+        XCTAssertEqual(terminal.keys, [])
+        XCTAssertEqual(controller.desk.panes[0].frame.origin, CGPoint(x: 20, y: 20))
+        press("a")
+        press("z", .command)
+        XCTAssertEqual(terminal.keys, ["a", "z"])
+    }
+
+    private func onScreen(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        controller.desk.camera.toScreen(CGPoint(x: x, y: y))
+    }
+
+    private func menuTitles(at point: CGPoint) -> [String]? {
+        let menu = window.contentView?.menu(for: mouseEvent(.rightMouseDown, point))
+        return menu?.items.filter { !$0.isSeparatorItem }.map(\.title)
+    }
+
+    /// A window in use offers the key to its views as a shortcut first. This one is never in use.
+    private func press(_ key: String, _ modifiers: NSEvent.ModifierFlags = []) {
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: key == "z" ? 6 : 0
+        )!
+        guard modifiers.isEmpty || !window.performKeyEquivalent(with: event) else { return }
+        NSApplication.shared.sendEvent(event)
+    }
+
     // MARK: Helpers
 
     private func settle() async throws {
@@ -122,12 +194,20 @@ final class DeskViewTests: XCTestCase {
     }
 
     /// Desk coordinates grow downwards, window coordinates upwards.
-    private func send(_ type: NSEvent.EventType, _ point: CGPoint, clicks: Int = 1) {
-        let event = NSEvent.mouseEvent(
-            with: type, location: NSPoint(x: point.x, y: 800 - point.y), modifierFlags: [], timestamp: 0,
+    private func mouseEvent(
+        _ type: NSEvent.EventType,
+        _ point: CGPoint,
+        clicks: Int = 1,
+        modifiers: NSEvent.ModifierFlags = []
+    ) -> NSEvent {
+        NSEvent.mouseEvent(
+            with: type, location: NSPoint(x: point.x, y: 800 - point.y), modifierFlags: modifiers, timestamp: 0,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1
         )!
-        NSApplication.shared.sendEvent(event)
+    }
+
+    private func send(_ type: NSEvent.EventType, _ point: CGPoint, clicks: Int = 1, modifiers: NSEvent.ModifierFlags = []) {
+        NSApplication.shared.sendEvent(mouseEvent(type, point, clicks: clicks, modifiers: modifiers))
     }
 
     private func click(_ x: CGFloat, _ y: CGFloat, times: Int = 1) async throws {

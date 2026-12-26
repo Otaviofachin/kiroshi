@@ -9,7 +9,11 @@ final class DeskView: NSView {
     private let grid = DotGridView()
     private let world = WorldView()
     private let emptyMessage = NSTextField(labelWithString: "Nenhum terminal aberto. Use ⌘T para abrir o primeiro.")
+    private let notice: NoticeView
     private var paneViews: [UUID: PaneView] = [:]
+    private var groupViews: [UUID: GroupView] = [:]
+    /// Terminals inside each group outline.
+    private var groupMembers: [UUID: [UUID]] = [:]
 
     private var shown = Layout()
     private var glide: Glide?
@@ -25,11 +29,12 @@ final class DeskView: NSView {
 
     init(controller: DeskController) {
         self.controller = controller
+        notice = NoticeView(controller: controller)
         super.init(frame: NSRect(x: 0, y: 0, width: 1200, height: 800))
         wantsLayer = true
         clipsToBounds = true
         emptyMessage.font = .systemFont(ofSize: 15, weight: .medium)
-        [grid, world, emptyMessage].forEach(addSubview)
+        [grid, world, emptyMessage, notice].forEach(addSubview)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
         keepUpdated { [weak self] in self?.showDesk() }
     }
@@ -58,9 +63,14 @@ final class DeskView: NSView {
 
     private func showDesk() {
         updatePaneViews()
+        updateGroupViews()
+        notice.show(controller.notice)
         emptyMessage.isHidden = !controller.desk.panes.isEmpty
         let target = currentLayout()
-        let shouldGlide = controller.glideCount != lastGlideCount
+        let hasJumped = controller.glideCount != lastGlideCount
+        // The keyboard may be in the side list, even when the terminal in use is still the same.
+        if hasJumped { wantedResponder = nil }
+        let shouldGlide = hasJumped
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && window != nil
         lastGlideCount = controller.glideCount
         if shouldGlide {
@@ -93,6 +103,7 @@ final class DeskView: NSView {
             view.setFrameOrigin(layout.origins[id] ?? view.frame.origin)
             view.show(zoom: layout.camera.zoom, asCard: layout.camera.showsCards)
         }
+        showGroups()
         if zoomChanged { sharpenTerminalsSoon() }
         updateCardRefresh()
     }
@@ -108,10 +119,37 @@ final class DeskView: NSView {
             let isEnlarged = controller.enlargedPaneID == pane.id
             view.setFrameSize(controller.visibleFrame(of: pane).size)
             view.isHidden = controller.enlargedPaneID != nil && !isEnlarged
-            view.show(pane, isFocused: controller.focusedPaneID == pane.id, isEnlarged: isEnlarged)
+            view.show(pane, isFocused: controller.focusedPaneID == pane.id,
+                      isSelected: controller.selection.contains(pane.id), isEnlarged: isEnlarged)
         }
-        let order = panes.sorted { $0.lastUsed < $1.lastUsed }.compactMap { paneViews[$0.id] }
+    }
+
+    private func updateGroupViews() {
+        let groups = controller.desk.groups
+        for id in groupViews.keys where controller.desk.group(id) == nil {
+            groupViews.removeValue(forKey: id)?.removeFromSuperview()
+        }
+        for group in groups {
+            let view = groupViews[group.id] ?? GroupView(groupID: group.id, controller: controller)
+            view.show(name: group.name)
+            view.isHidden = controller.enlargedPaneID != nil
+            if groupViews.updateValue(view, forKey: group.id) == nil { view.apply(palette) }
+        }
+        groupMembers = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, controller.visibleMembers(of: $0.id).map(\.id)) })
+        let paneOrder = controller.desk.panes.sorted { $0.lastUsed < $1.lastUsed }.compactMap { paneViews[$0.id] }
+        let order: [NSView] = groups.compactMap { groupViews[$0.id] } + paneOrder
         if world.subviews != order { world.subviews = order }
+    }
+
+    /// The outline follows the terminals, even while they glide.
+    private func showGroups() {
+        for (id, view) in groupViews {
+            let frames = (groupMembers[id] ?? []).compactMap { paneViews[$0]?.frame }
+            guard let first = frames.first else { continue }
+            let outline = frames.dropFirst().reduce(first) { $0.union($1) }
+                .insetBy(dx: -DeskMetrics.groupPadding, dy: -DeskMetrics.groupPadding)
+            view.show(outline, scale: shown.camera.chromeScale)
+        }
     }
 
     private func addPaneView(for session: PaneSession) -> PaneView {
@@ -193,10 +231,13 @@ final class DeskView: NSView {
         grid.color = palette.dots
         emptyMessage.textColor = palette.secondary
         paneViews.values.forEach { $0.apply(palette) }
+        groupViews.values.forEach { $0.apply(palette) }
+        notice.apply(palette)
     }
 
     override func layout() {
         super.layout()
+        notice.place(in: bounds)
         let message = emptyMessage.intrinsicContentSize
         emptyMessage.frame = CGRect(
             x: (bounds.width - message.width) / 2, y: (bounds.height - message.height) / 2,
@@ -216,16 +257,43 @@ final class DeskView: NSView {
         eventMonitor = nil
         guard window != nil else { return }
         applyPalette()
-        let watched: NSEvent.EventTypeMask = [.scrollWheel, .magnify, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let watched: NSEvent.EventTypeMask = [
+            .scrollWheel, .magnify, .leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown,
+        ]
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: watched) { [weak self] event in
-            guard let self, let hit = viewUnderPointer(event) else { return event }
-            guard event.type == .scrollWheel || event.type == .magnify else {
-                focusTerminal(under: hit)
-                return event
-            }
-            return moveCamera(with: event, over: hit) ? nil : event
+            self?.takes(event) == true ? nil : event
         }
         updateFocus()
+    }
+
+    /// Sees every event on its way in, because a terminal keeps its own to itself. Returns whether it goes no further.
+    private func takes(_ event: NSEvent) -> Bool {
+        if event.type == .keyDown {
+            if focusedTerminalHasKeyboard, !event.modifierFlags.contains(.command) { controller.noteTyping() }
+            return false
+        }
+        guard let hit = viewUnderPointer(event) else { return false }
+        switch event.type {
+        case .scrollWheel, .magnify:
+            return moveCamera(with: event, over: hit)
+        case .rightMouseDown:
+            return showMenu(for: event)
+        case .leftMouseDown where event.modifierFlags.contains(.control):
+            return showMenu(for: event)
+        case .leftMouseDown where event.modifierFlags.contains(.shift):
+            return select(under: hit)
+        case .leftMouseDown:
+            if !hit.isDescendant(of: notice) { controller.clearSelection() }
+            focusTerminal(under: hit)
+            return false
+        default:
+            focusTerminal(under: hit)
+            return false
+        }
+    }
+
+    private func paneView(under hit: NSView) -> PaneView? {
+        paneViews.values.first { hit.isDescendant(of: $0) }
     }
 
     /// Nil when the event is not over the desk.
@@ -238,11 +306,58 @@ final class DeskView: NSView {
     /// The terminal keeps its clicks to itself, so they are noticed on the way in.
     private func focusTerminal(under hit: NSView) {
         guard !shown.camera.showsCards, !(hit is ResizeHandleView),
-              let pane = paneViews.values.first(where: { hit.isDescendant(of: $0) }) else { return }
+              let pane = paneView(under: hit) else { return }
         controller.activate(pane.session.paneID)
         wantedResponder = pane.session.surface.focusTarget
         window?.makeFirstResponder(wantedResponder)
     }
+
+    /// Inside the terminal in use, shift and click belongs to its text, unless other terminals are already selected.
+    private func select(under hit: NSView) -> Bool {
+        guard let pane = paneView(under: hit), !(hit is ResizeHandleView) else { return false }
+        let isOverTextInUse = pane.isContent(hit) && controller.focusedPaneID == pane.session.paneID
+        guard !isOverTextInUse || !controller.selection.isEmpty else { return false }
+        controller.toggleSelection(pane.session.paneID)
+        return true
+    }
+
+    private var focusedTerminalHasKeyboard: Bool {
+        guard let focused = controller.focusedPaneID.flatMap({ paneViews[$0] }) else { return false }
+        return window?.firstResponder === focused.session.surface.focusTarget
+    }
+
+    /// After typing in a terminal, ⌘Z belongs to the program inside. After changing the desk, it undoes the change.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let isUndo = event.charactersIgnoringModifiers == "z"
+            && event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command
+        guard isUndo, focusedTerminalHasKeyboard else { return super.performKeyEquivalent(with: event) }
+        if controller.isUndoNext { controller.undo() } else { window?.firstResponder?.keyDown(with: event) }
+        return true
+    }
+
+    // MARK: Menus
+
+    private func showMenu(for event: NSEvent) -> Bool {
+        guard let menu = menu(for: event) else { return false }
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+        return true
+    }
+
+    /// Of the terminal, of the group or of the empty desk, whichever is under the pointer.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let hit = viewUnderPointer(event), !hit.isDescendant(of: notice) else { return nil }
+        if let pane = paneView(under: hit) { return paneMenu(pane.session.paneID, controller) }
+        let point = world.convert(event.locationInWindow, from: nil)
+        if let group = groupViews.values.first(where: { !$0.isHidden && $0.frame.contains(point) }) {
+            return groupMenu(group.groupID, controller)
+        }
+        guard controller.enlargedPaneID == nil else { return nil }
+        let menu = NSMenu()
+        menu.items = newTerminalItems(controller, in: nil, near: point)
+        return menu
+    }
+
+    // MARK: Keyboard focus
 
     private func updateFocus() {
         guard let window else { return }
@@ -309,34 +424,5 @@ private final class WorldView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
         return hit === self ? nil : hit
-    }
-}
-
-/// Everything that can glide. Sizes never do: each step would resize the program inside.
-private struct Layout: Equatable {
-    var camera = Camera()
-    var origins: [UUID: CGPoint] = [:]
-
-    /// Starts new panes where they will end, so they do not fly in.
-    func adding(_ other: Layout) -> Layout {
-        Layout(camera: camera, origins: origins.merging(other.origins) { mine, _ in mine })
-    }
-}
-
-private struct Glide {
-    let start: Layout
-    let end: Layout
-    let startedAt: CFTimeInterval
-
-    func layout(at progress: Double) -> Layout {
-        let eased = 1 - pow(1 - progress, 3)
-        let origins = end.origins.map { id, target in
-            let origin = start.origins[id] ?? target
-            return (id, CGPoint(x: origin.x + (target.x - origin.x) * eased, y: origin.y + (target.y - origin.y) * eased))
-        }
-        return Layout(
-            camera: start.camera.gliding(to: end.camera, progress: eased),
-            origins: Dictionary(uniqueKeysWithValues: origins)
-        )
     }
 }

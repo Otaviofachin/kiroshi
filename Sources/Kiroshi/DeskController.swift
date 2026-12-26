@@ -13,15 +13,26 @@ final class DeskController {
     /// Fills the whole window without changing the desk.
     private(set) var enlargedPaneID: UUID?
     private(set) var sessions: [UUID: PaneSession] = [:]
+    /// Terminals picked with shift to be grouped together.
+    private(set) var selection: Set<UUID> = []
+    private(set) var notice: Notice?
+    private(set) var draggedPaneID: UUID?
     /// Grows with every change that should glide on screen instead of jumping.
     private(set) var glideCount = 0
     var viewport = CGSize(width: 1200, height: 800)
 
+    @ObservationIgnored private var history = LayoutHistory()
+    @ObservationIgnored private var hasTypedSinceLastStep = false
+    @ObservationIgnored private var gestureStart: Desk?
     @ObservationIgnored private let launch: (UUID) -> ShellLaunch
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let makeSurface: () -> TerminalSurface
     /// Asked before closing a terminal with something running.
     @ObservationIgnored var confirmClosing: (Pane) async -> Bool = { _ in true }
+    /// Asks the user for a name. Nil when they give up.
+    @ObservationIgnored var askName: (NameQuestion) async -> String? = { _ in nil }
+    /// Creates a shortcut, or changes the given one.
+    @ObservationIgnored var askShortcut: (Shortcut?) async -> ShortcutAnswer? = { _ in nil }
 
     init(
         desk: Desk,
@@ -33,7 +44,7 @@ final class DeskController {
         self.launch = launch
         self.now = now
         self.makeSurface = makeSurface
-        desk.panes.forEach(startSession)
+        desk.panes.forEach { startSession($0) }
     }
 
     // MARK: What the window shows
@@ -56,16 +67,26 @@ final class DeskController {
 
     // MARK: Opening and closing
 
-    func openPane(in groupID: UUID? = nil, near point: CGPoint? = nil) {
+    /// Group of the terminal in use, where new ones go.
+    var currentGroupID: UUID? { focusedPaneID.flatMap(desk.pane)?.groupID }
+
+    func openPane(running shortcut: Shortcut? = nil, in groupID: UUID? = nil, near point: CGPoint? = nil) {
         let pane = Pane(
-            title: "Terminal",
+            title: shortcut?.name ?? "Terminal",
             folder: desk.folderForNewPane(in: groupID),
             groupID: groupID,
-            frame: desk.frameForNewPane(size: PaneMetrics.defaultSize, in: groupID, near: point)
+            frame: CGRect(origin: .zero, size: PaneMetrics.defaultSize)
         )
         desk.panes.append(pane)
-        startSession(pane)
+        desk.place(pane.id, near: point)
+        startSession(pane, running: shortcut?.command)
         focus(pane.id)
+    }
+
+    func duplicatePane(_ id: UUID) {
+        guard let copyID = desk.duplicatePane(id), let copy = desk.pane(copyID) else { return }
+        startSession(copy)
+        focus(copyID)
     }
 
     func requestClose(_ id: UUID) {
@@ -78,6 +99,7 @@ final class DeskController {
 
     func closePane(_ id: UUID) {
         desk.closePane(id)
+        selection.remove(id)
         if focusedPaneID == id { focusedPaneID = nil }
         if enlargedPaneID == id { enlargedPaneID = nil }
         guard let session = sessions.removeValue(forKey: id) else { return }
@@ -123,18 +145,39 @@ final class DeskController {
 
     /// Grows a terminal where it is, making room around it, or puts everything back.
     func toggleExpansion(_ id: UUID) {
-        glideCount += 1
-        desk.toggleExpansion(id)
-        guard let pane = desk.pane(id), !desk.camera.showsCards else { return }
-        desk.camera = desk.camera.revealing(pane.frame, in: viewport)
+        changeLayout { $0.toggleExpansion(id) }
+        guard !desk.camera.showsCards else { return }
+        reveal(id)
     }
 
-    func resize(_ id: UUID, edges: ResizeEdges, from start: Desk, by delta: CGSize) {
-        adoptFrames(from: start.resizing(id, edges: edges, by: delta))
+    /// Every change until `endGesture` starts from the desk as it is now and becomes one step to undo.
+    func beginGesture() {
+        gestureStart = desk
     }
 
-    func move(_ ids: [UUID], from start: Desk, by delta: CGSize) {
-        adoptFrames(from: start.moving(ids, by: delta))
+    func resize(_ id: UUID, edges: ResizeEdges, by delta: CGSize) {
+        adoptFrames(from: (gestureStart ?? desk).resizing(id, edges: edges, by: delta))
+    }
+
+    func move(_ ids: [UUID], by delta: CGSize) {
+        draggedPaneID = ids.count == 1 ? ids.first : nil
+        adoptFrames(from: (gestureStart ?? desk).moving(ids, by: delta))
+    }
+
+    /// A terminal dropped near a group joins it, and one taken far away leaves.
+    func endGesture() {
+        if let draggedPaneID { announce(desk.dropPane(draggedPaneID)) }
+        draggedPaneID = nil
+        if let gestureStart, desk.restoringLayout(from: gestureStart) != desk { remember(gestureStart) }
+        gestureStart = nil
+    }
+
+    private func announce(_ change: GroupChange?) {
+        switch change {
+        case .joined(let groupID): notify("Entrou em \(desk.group(groupID)?.name ?? "")", canUndo: true)
+        case .left: notify("Saiu do grupo", canUndo: true)
+        case nil: break
+        }
     }
 
     /// Only the geometry: a terminal may change folder or close in the middle of a drag.
@@ -143,6 +186,126 @@ final class DeskController {
             guard let source = layout.pane(desk.panes[index].id) else { continue }
             desk.panes[index].frame = source.frame
             desk.panes[index].expansion = source.expansion
+        }
+    }
+
+    // MARK: Groups
+
+    /// As the group will be if the terminal being dragged is dropped now.
+    func visibleMembers(of groupID: UUID) -> [Pane] {
+        guard let draggedPaneID else { return desk.panes(in: groupID) }
+        var preview = desk
+        _ = preview.dropPane(draggedPaneID)
+        return preview.panes(in: groupID)
+    }
+
+    func toggleSelection(_ id: UUID) {
+        selection.formSymmetricDifference([id])
+    }
+
+    func clearSelection() {
+        selection = []
+    }
+
+    func createGroup(with ids: [UUID], name: String) {
+        let name = singleLine(name)
+        var created: UUID?
+        changeLayout { created = $0.createGroup(with: ids, name: name.isEmpty ? "Grupo" : name) }
+        selection = []
+        guard let outline = created.flatMap(desk.outline) else { return }
+        desk.camera = desk.camera.showing(outline, in: viewport)
+    }
+
+    func movePane(_ id: UUID, to groupID: UUID) {
+        changeLayout { $0.movePane(id, to: groupID) }
+        reveal(id)
+    }
+
+    func removeFromGroup(_ id: UUID) {
+        changeLayout { $0.removeFromGroup(id) }
+        reveal(id)
+    }
+
+    func ungroup(_ groupID: UUID) {
+        changeLayout { $0.ungroup(groupID) }
+        notify("Grupo desfeito, terminais mantidos", canUndo: true)
+    }
+
+    func renamePane(_ id: UUID, to name: String) {
+        let name = singleLine(name)
+        guard !name.isEmpty else { return }
+        changeLayout { $0.renamePane(id, to: name) }
+    }
+
+    func renameGroup(_ id: UUID, to name: String) {
+        let name = singleLine(name)
+        guard !name.isEmpty else { return }
+        changeLayout { $0.renameGroup(id, to: name) }
+    }
+
+    // MARK: Undo
+
+    var canUndo: Bool { !history.isEmpty }
+
+    /// Whether the last thing the user did was changing the desk, not typing in a terminal.
+    var isUndoNext: Bool { canUndo && !hasTypedSinceLastStep }
+
+    func noteTyping() {
+        hasTypedSinceLastStep = true
+    }
+
+    private func remember(_ earlier: Desk) {
+        history.record(earlier)
+        hasTypedSinceLastStep = false
+    }
+
+    func undo() {
+        guard let restored = history.undo(desk) else { return }
+        desk = restored
+        notice = nil
+        glideCount += 1
+    }
+
+    /// One step to undo.
+    private func changeLayout(_ change: (inout Desk) -> Void) {
+        let before = desk
+        change(&desk)
+        guard desk != before else { return }
+        remember(before)
+        glideCount += 1
+    }
+
+    // MARK: Notices
+
+    func notify(_ text: String, canUndo: Bool = false) {
+        notice = Notice(text: text, canUndo: canUndo)
+    }
+
+    func dismissNotice() {
+        notice = nil
+    }
+
+    // MARK: Shortcuts
+
+    @discardableResult
+    func saveShortcut(_ shortcut: Shortcut) -> Shortcut? {
+        guard let cleaned = shortcut.cleaned else { return nil }
+        if let index = desk.shortcuts.firstIndex(where: { $0.id == cleaned.id }) {
+            desk.shortcuts[index] = cleaned
+        } else {
+            desk.shortcuts.append(cleaned)
+        }
+        return cleaned
+    }
+
+    func removeShortcut(_ id: UUID) {
+        desk.shortcuts.removeAll { $0.id == id }
+    }
+
+    /// Commands found on this computer, unless the user already has a shortcut for them.
+    func addShortcuts(forTools tools: [String]) {
+        for tool in tools where !desk.shortcuts.contains(where: { $0.command == tool }) {
+            saveShortcut(Shortcut(name: tool.capitalized, command: tool))
         }
     }
 
@@ -166,6 +329,18 @@ final class DeskController {
         desk.camera = .fitting(everything, in: viewport)
     }
 
+    func showGroup(_ id: UUID) {
+        glideCount += 1
+        enlargedPaneID = nil
+        guard let outline = desk.outline(of: id) else { return }
+        desk.camera = .fitting(outline, in: viewport)
+    }
+
+    private func reveal(_ id: UUID) {
+        guard let pane = desk.pane(id) else { return }
+        desk.camera = desk.camera.showing(pane.frame, in: viewport)
+    }
+
     // MARK: Theme
 
     func setTheme(_ choice: ThemeChoice) {
@@ -174,11 +349,11 @@ final class DeskController {
 
     // MARK: Sessions
 
-    private func startSession(_ pane: Pane) {
+    private func startSession(_ pane: Pane, running command: String? = nil) {
         let session = PaneSession(paneID: pane.id, surface: makeSurface())
         sessions[pane.id] = session
         session.surface.onEvent = { [weak self] in self?.handle($0, from: pane.id) }
-        session.start(launch(pane.id), folder: pane.folder, at: now())
+        session.start(launch(pane.id), folder: pane.folder, running: command, at: now())
     }
 
     private func handle(_ event: SurfaceEvent, from id: UUID) {
@@ -186,6 +361,8 @@ final class DeskController {
         case .signal(.folder(let folder)):
             desk.changeFolder(of: id, to: folder)
             sessions[id]?.showFolder(folder)
+        case .signal(.ready):
+            sessions[id]?.sendPendingCommand()
         case .exited:
             handleExit(of: id)
         case .signal, .agent, .bell, .interruptSent:
@@ -200,4 +377,22 @@ final class DeskController {
         case .keepPaused: session.pause()
         }
     }
+}
+
+/// Short message at the bottom of the desk.
+struct Notice: Equatable, Identifiable {
+    let id = UUID()
+    let text: String
+    let canUndo: Bool
+}
+
+struct NameQuestion: Equatable {
+    let title: String
+    let current: String
+    let confirmation: String
+}
+
+enum ShortcutAnswer: Equatable, Sendable {
+    case save(Shortcut)
+    case remove
 }

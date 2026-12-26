@@ -21,6 +21,7 @@ public enum DeskMetrics {
     public static let snap: CGFloat = 10
     /// Space between panes of a group, and between them and the group outline.
     public static let groupPadding: CGFloat = 20
+    /// Between groups and loose panes. The height leaves room for the group name.
     static let groupSpacing = CGSize(width: 80, height: 110)
     static let expansionFactor: CGFloat = 1.6
     static let minimumExpandedSize = CGSize(width: 640, height: 420)
@@ -92,9 +93,14 @@ extension Desk {
         makeRoom(&mateBlocks, from: pane.frame, to: frame, spacing: padding)
         desk.apply(mateBlocks, movedFrom: self)
 
+        return desk.makingRoom(around: pane, from: oldBounds, to: desk.bounds(of: mates.map(\.id)) ?? frame)
+    }
+
+    /// Everyone outside the pane's group moves away from an area that grew.
+    func makingRoom(around pane: Pane, from old: CGRect, to new: CGRect) -> Desk {
+        var desk = self
         var blocks = otherBlocks(besides: pane)
-        let newBounds = desk.bounds(of: mates.map(\.id)) ?? frame
-        makeRoom(&blocks, from: oldBounds, to: newBounds, spacing: DeskMetrics.groupSpacing)
+        makeRoom(&blocks, from: old, to: new, spacing: DeskMetrics.groupSpacing)
         desk.apply(blocks, movedFrom: self)
         return desk
     }

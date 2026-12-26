@@ -6,14 +6,23 @@ final class PaneHeaderView: NSView {
 
     private let title = NSTextField(labelWithString: "")
     private let folder = NSTextField(labelWithString: "")
+    private let menuButton = NSButton()
+    private let showMenu: (NSView) -> Void
 
-    init() {
+    /// - Parameter showMenu: receives the button the menu opens from.
+    init(showMenu: @escaping (NSView) -> Void) {
+        self.showMenu = showMenu
         super.init(frame: .zero)
+        menuButton.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Opções do terminal")
+        menuButton.isBordered = false
+        menuButton.toolTip = "Opções do terminal"
+        menuButton.target = self
+        menuButton.action = #selector(openMenu)
         title.font = .systemFont(ofSize: 14, weight: .semibold)
         title.lineBreakMode = .byTruncatingTail
         folder.font = .systemFont(ofSize: 14)
         folder.lineBreakMode = .byTruncatingMiddle
-        [title, folder].forEach(addSubview)
+        [title, folder, menuButton].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -38,11 +47,17 @@ final class PaneHeaderView: NSView {
     func apply(_ palette: Palette) {
         title.textColor = palette.ink
         folder.textColor = palette.secondary
+        menuButton.contentTintColor = palette.secondary
+    }
+
+    @objc private func openMenu() {
+        showMenu(menuButton)
     }
 
     override func layout() {
         super.layout()
-        let room = max(0, bounds.width - Self.padding * 2)
+        menuButton.frame = CGRect(x: bounds.width - bounds.height, y: 0, width: bounds.height, height: bounds.height)
+        let room = max(0, menuButton.frame.minX - Self.padding)
         let titleWidth = min(room, title.intrinsicContentSize.width)
         let folderWidth = min(max(0, room - titleWidth - Self.gap), folder.intrinsicContentSize.width)
         place(title, x: Self.padding, width: titleWidth)
@@ -57,6 +72,7 @@ final class PaneHeaderView: NSView {
 
     /// Labels are only text: clicks on them belong to the title bar.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit.isDescendant(of: menuButton) ? menuButton : self
     }
 }

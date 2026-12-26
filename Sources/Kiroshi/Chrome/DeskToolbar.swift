@@ -4,16 +4,18 @@ import KiroshiCore
 /// The bar at the top of the window.
 final class DeskToolbar: NSObject, NSToolbarDelegate {
     private static let order: [NSToolbarItem.Identifier] = [
-        .newTerminal, .flexibleSpace, .showAll, .zoomOut, .zoomLevel, .zoomIn, .theme,
+        .toggleSidebar, .sidebarTrackingSeparator, .newTerminal, .flexibleSpace, .showAll, .zoomOut, .zoomLevel, .zoomIn, .theme,
     ]
 
     let toolbar = NSToolbar(identifier: "Mesa")
     private let controller: DeskController
+    private let newTerminalFiller: MenuFiller
     private let zoomLevel = NSTextField(labelWithString: "100%")
     private let themeItem = NSToolbarItem(itemIdentifier: .theme)
 
     init(controller: DeskController) {
         self.controller = controller
+        newTerminalFiller = MenuFiller { newTerminalItems(controller, in: controller.currentGroupID) }
         super.init()
         zoomLevel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         zoomLevel.alignment = .center
@@ -62,7 +64,9 @@ final class DeskToolbar: NSObject, NSToolbarDelegate {
         item.label = "Novo terminal"
         item.toolTip = "Novo terminal (⌘T)"
         item.showsIndicator = false
-        item.menu = makeNewTerminalMenu()
+        let menu = NSMenu()
+        menu.delegate = newTerminalFiller
+        item.menu = menu
         return item
     }
 

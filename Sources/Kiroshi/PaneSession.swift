@@ -13,19 +13,37 @@ final class PaneSession {
     /// The shell is gone, but the terminal stays on the desk.
     private(set) var isPaused = false
     @ObservationIgnored private(set) var startedAt = Date.distantPast
+    @ObservationIgnored private var pendingCommand: String?
+    /// How long a command waits for a shell that never says it is ready.
+    @ObservationIgnored private let patience: Duration
 
-    init(paneID: UUID, surface: TerminalSurface) {
+    init(paneID: UUID, surface: TerminalSurface, patience: Duration = .seconds(5)) {
         self.paneID = paneID
         self.surface = surface
+        self.patience = patience
     }
 
     var isBusy: Bool { surface.process?.isBusy ?? false }
 
-    func start(_ launch: ShellLaunch, folder: String, at date: Date) {
+    /// - Parameter command: typed as soon as the shell is ready.
+    func start(_ launch: ShellLaunch, folder: String, running command: String? = nil, at date: Date) {
         startedAt = date
         isPaused = false
+        pendingCommand = command
         showFolder(folder)
         surface.start(launch, folder: folder)
+        guard command != nil else { return }
+        guard launch.hasIntegration else { return sendPendingCommand() }
+        Task { [weak self, patience] in
+            try? await Task.sleep(for: patience)
+            self?.sendPendingCommand()
+        }
+    }
+
+    func sendPendingCommand() {
+        guard let command = pendingCommand else { return }
+        pendingCommand = nil
+        surface.send(command + "\r")
     }
 
     func showFolder(_ folder: String) {

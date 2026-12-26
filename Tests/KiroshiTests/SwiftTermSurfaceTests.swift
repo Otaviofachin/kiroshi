@@ -109,9 +109,14 @@ final class SwiftTermSurfaceTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(try drawnScale(surface), expected, accuracy: 0.001)
         XCTAssertEqual(try XCTUnwrap(surface.terminal.metalScaleFactorOverride), expected, accuracy: 0.001)
+
+        // Sometimes only the drawing layer hears about it, long after the terminal did.
+        surface.terminal.subviews.forEach { $0.viewDidChangeBackingProperties() }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(try drawnScale(surface), expected, accuracy: 0.001)
     }
 
-    func testReturnReachesTheProgramWithTheMainMenuInPlace() async throws {
+    func testReturnReachesTheProgramAndCommandZTypesNothing() async throws {
         NSApplication.shared.mainMenu = makeMainMenu()
         defer { NSApplication.shared.mainMenu = nil }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: .titled, backing: .buffered, defer: false)
@@ -127,8 +132,13 @@ final class SwiftTermSurfaceTests: XCTestCase {
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
             characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
         )!
+        let undo = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6
+        )!
+        surface.terminal.keyDown(with: undo)
         surface.terminal.keyDown(with: enter)
-        try await wait { surface.contents.contains("feito-42") }
+        try await wait { surface.contents.contains("feito-42\n") }
         await surface.process?.end(gracePeriod: .seconds(1))
     }
 

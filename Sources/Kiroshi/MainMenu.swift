@@ -18,6 +18,8 @@ func makeMainMenu() -> NSMenu {
         NSMenuItem("Fechar Terminal", #selector(DeskWindowController.closeTerminal(_:)), "w"),
     ])
     menu.addSubmenu("Editar", [
+        NSMenuItem("Desfazer", Selector(("undo:")), "z"),
+        .separator(),
         NSMenuItem("Copiar", #selector(NSText.copy(_:)), "c"),
         NSMenuItem("Colar", #selector(NSText.paste(_:)), "v"),
         NSMenuItem("Selecionar Tudo", #selector(NSText.selectAll(_:)), "a"),
@@ -27,6 +29,7 @@ func makeMainMenu() -> NSMenu {
         NSMenuItem("Aumentar Zoom", #selector(DeskWindowController.zoomIn(_:)), "+"),
         NSMenuItem("Diminuir Zoom", #selector(DeskWindowController.zoomOut(_:)), "-"),
         .separator(),
+        NSMenuItem("Mostrar ou Ocultar a Lista", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]),
         NSMenuItem("Tema escuro", #selector(DeskWindowController.toggleTheme(_:))),
         NSMenuItem("Seguir o Tema do Sistema", #selector(DeskWindowController.followSystemTheme(_:))),
         .separator(),
