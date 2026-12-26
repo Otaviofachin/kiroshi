@@ -6,19 +6,23 @@ final class PaneView: NSView {
     let session: PaneSession
     private let controller: DeskController
     private let content = ClippedView()
-    private let header = PaneHeaderView()
+    private let header: PaneHeaderView
     private let card = PaneCardView()
     private let handles: [ResizeHandleView]
 
     private var palette = Palette.light
     private var chromeScale: CGFloat = 1
     private var isFocused = false
+    private var isSelected = false
     private var showsCard = false
-    private var drag: (start: Desk, location: NSPoint, hasMoved: Bool)?
+    private var drag: (location: NSPoint, hasMoved: Bool)?
 
     init(session: PaneSession, controller: DeskController) {
         self.session = session
         self.controller = controller
+        header = PaneHeaderView { [paneID = session.paneID] button in
+            paneMenu(paneID, controller).popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
+        }
         handles = ResizeHandleView.allEdges.map { ResizeHandleView(edges: $0, paneID: session.paneID, controller: controller) }
         super.init(frame: CGRect(origin: .zero, size: PaneMetrics.defaultSize))
         wantsLayer = true
@@ -43,8 +47,9 @@ final class PaneView: NSView {
 
     // MARK: Drawing
 
-    func show(_ pane: Pane, isFocused: Bool, isEnlarged: Bool) {
+    func show(_ pane: Pane, isFocused: Bool, isSelected: Bool, isEnlarged: Bool) {
         self.isFocused = isFocused
+        self.isSelected = isSelected
         header.show(title: pane.title, folder: session.folderLabel, path: pane.folder)
         card.show(title: pane.title, folder: session.folderLabel)
         handles.forEach { $0.isHidden = isEnlarged }
@@ -64,6 +69,11 @@ final class PaneView: NSView {
         needsLayout = true
     }
 
+    /// Whether a click here goes to the program inside instead of to the window.
+    func isContent(_ hit: NSView) -> Bool {
+        hit.isDescendant(of: session.surface.view)
+    }
+
     func refreshLastLine() {
         card.lastLine = session.surface.lastLine
     }
@@ -80,8 +90,8 @@ final class PaneView: NSView {
     }
 
     private func updateBorder() {
-        content.layer?.borderWidth = chromeScale * (isFocused ? 1.5 : 1)
-        content.layer?.borderColor = (isFocused ? palette.secondary : palette.line).cgColor
+        content.layer?.borderWidth = chromeScale * (isSelected ? 2.5 : isFocused ? 1.5 : 1)
+        content.layer?.borderColor = (isSelected ? palette.ink : isFocused ? palette.secondary : palette.line).cgColor
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -125,19 +135,21 @@ final class PaneView: NSView {
         if event.clickCount == 2, !showsCard {
             controller.toggleEnlarged(session.paneID)
         } else if controller.enlargedPaneID == nil {
-            drag = (controller.desk, event.locationInWindow, false)
+            drag = (event.locationInWindow, false)
+            controller.beginGesture()
         }
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let delta = dragDistance(to: event) else { return }
-        controller.move([session.paneID], from: drag?.start ?? controller.desk, by: delta)
+        controller.move([session.paneID], by: delta)
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { drag = nil }
-        guard let drag, !drag.hasMoved, showsCard else { return }
-        controller.focus(session.paneID)
+        guard let drag else { return }
+        self.drag = nil
+        controller.endGesture()
+        if showsCard, !drag.hasMoved { controller.focus(session.paneID) }
     }
 
     /// Nil while the mouse has barely moved, so a click with a shaky hand is still a click.

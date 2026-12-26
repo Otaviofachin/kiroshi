@@ -1,20 +1,32 @@
 import AppKit
 import KiroshiCore
+import SwiftUI
 
 /// The window and every command that comes from the menus or the bar.
-final class DeskWindowController: NSWindowController, NSMenuItemValidation {
+final class DeskWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     private static let zoomStep: CGFloat = 1.25
 
     private let controller: DeskController
     private let toolbar: DeskToolbar
+    private let deskUndo: DeskUndoManager
     private var appearanceObservation: NSKeyValueObservation?
 
     init(controller: DeskController) {
         self.controller = controller
         toolbar = DeskToolbar(controller: controller)
-        super.init(window: Self.makeWindow(showing: DeskView(controller: controller)))
+        deskUndo = DeskUndoManager(controller: controller)
+        super.init(window: Self.makeWindow())
+        // Before the content, which asks for the undo manager as soon as it arrives. The window never asks twice.
+        window?.delegate = self
+        fillWindow()
         window?.toolbar = toolbar.toolbar
         controller.confirmClosing = { [weak self] in await self?.confirmClosing($0) ?? false }
+        controller.askName = { [weak self] question in
+            await self?.window?.ask { NameForm(question: question, finish: $0) }
+        }
+        controller.askShortcut = { [weak self] shortcut in
+            await self?.window?.ask { ShortcutForm(shortcut: shortcut, finish: $0) }
+        }
         keepUpdated { [weak self] in
             guard let self else { return }
             window?.appearance = self.controller.desk.theme.appearance
@@ -29,7 +41,22 @@ final class DeskWindowController: NSWindowController, NSMenuItemValidation {
         nil
     }
 
-    private static func makeWindow(showing deskView: DeskView) -> NSWindow {
+    /// The list of terminals beside the desk.
+    private static func makeContent(_ controller: DeskController) -> NSViewController {
+        let sidebar = NSSplitViewItem(sidebarWithViewController: NSHostingController(rootView: SidebarView(controller: controller)))
+        sidebar.minimumThickness = 180
+        sidebar.maximumThickness = 360
+        let deskController = NSViewController()
+        deskController.view = DeskView(controller: controller)
+        let desk = NSSplitViewItem(viewController: deskController)
+        desk.minimumThickness = 420
+        let content = NSSplitViewController()
+        content.splitViewItems = [sidebar, desk]
+        content.splitView.autosaveName = "Lista"
+        return content
+    }
+
+    private static func makeWindow() -> NSWindow {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -39,14 +66,19 @@ final class DeskWindowController: NSWindowController, NSMenuItemValidation {
         window.title = "Kiroshi"
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 640, height: 420)
+        window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .line
         window.toolbarStyle = .unified
         window.tabbingMode = .disallowed
-        window.contentView = deskView
-        window.center()
-        window.setFrameAutosaveName("Mesa")
         return window
+    }
+
+    private func fillWindow() {
+        window?.contentViewController = Self.makeContent(controller)
+        window?.setContentSize(NSSize(width: 1280, height: 800))
+        window?.center()
+        window?.setFrameAutosaveName("Mesa")
     }
 
     private var palette: Palette { .current(for: window?.effectiveAppearance ?? NSApp.effectiveAppearance) }
@@ -66,10 +98,14 @@ final class DeskWindowController: NSWindowController, NSMenuItemValidation {
         return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
     }
 
+    func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
+        deskUndo
+    }
+
     // MARK: Commands
 
     @objc func newTerminal(_ sender: NSObject?) {
-        controller.openPane()
+        controller.openPane(in: controller.currentGroupID)
     }
 
     @objc func reopenLastClosed(_ sender: NSObject?) {

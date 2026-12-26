@@ -73,6 +73,13 @@ public struct Camera: Codable, Equatable, Sendable {
         )
     }
 
+    /// Like `revealing`, but steps back when `rect` is larger than the window.
+    public func showing(_ rect: CGRect, in viewport: CGSize) -> Camera {
+        let margins = Self.revealMargin * 2
+        let fits = rect.width * zoom + margins <= viewport.width && rect.height * zoom + margins <= viewport.height
+        return fits ? revealing(rect, in: viewport) : .fitting(rect, in: viewport)
+    }
+
     /// A step between two cameras. The visible area changes at a constant pace, so nothing swerves.
     public func gliding(to end: Camera, progress: CGFloat) -> Camera {
         guard progress > 0 else { return self }

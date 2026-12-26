@@ -15,6 +15,8 @@ final class SwiftTermSurface: TerminalSurface {
     private let container = PaddedView()
     private var observation: TerminalOscObservation?
     private var keyMonitor: Any?
+    private weak var watchedLayer: CAMetalLayer?
+    private var layerScaleObservation: NSKeyValueObservation?
     var onEvent: ((SurfaceEvent) -> Void)?
 
     init() {
@@ -56,10 +58,19 @@ final class SwiftTermSurface: TerminalSurface {
     /// drawing layer for the screen but keeps the text at our scale, so both have to be set again.
     private func matchTextScale() {
         guard let layer = terminal.subviews.lazy.compactMap({ $0.layer as? CAMetalLayer }).first else { return }
+        watchScale(of: layer)
         let wanted = max(1, (terminal.window?.backingScaleFactor ?? 2) * zoom)
         guard layer.contentsScale != wanted || terminal.metalScaleFactorOverride != wanted else { return }
         terminal.metalScaleFactorOverride = nil
         terminal.metalScaleFactorOverride = wanted
+    }
+
+    private func watchScale(of layer: CAMetalLayer) {
+        guard watchedLayer !== layer else { return }
+        watchedLayer = layer
+        layerScaleObservation = layer.observe(\.contentsScale) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.matchTextScale() }
+        }
     }
 
     func start(_ launch: ShellLaunch, folder: String) {

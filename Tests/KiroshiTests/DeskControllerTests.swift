@@ -184,11 +184,12 @@ final class DeskControllerTests: XCTestCase {
         let controller = makeController()
         controller.openPane()
         controller.openPane()
-        let ids = controller.desk.panes.map(\.id), start = controller.desk
+        let ids = controller.desk.panes.map(\.id)
+        controller.beginGesture()
         surfaces[1].onEvent?(.signal(.folder("/p/nova")))
         controller.closePane(ids[0])
-        controller.move([ids[1]], from: start, by: CGSize(width: 40, height: 0))
-        controller.resize(ids[1], edges: .right, from: start, by: CGSize(width: 40, height: 0))
+        controller.move([ids[1]], by: CGSize(width: 40, height: 0))
+        controller.resize(ids[1], edges: .right, by: CGSize(width: 40, height: 0))
         XCTAssertEqual(controller.desk.panes.map(\.id), [ids[1]])
         XCTAssertEqual(controller.desk.panes[0].folder, "/p/nova")
     }
@@ -199,7 +200,7 @@ final class DeskControllerTests: XCTestCase {
         let id = controller.desk.panes[0].id, before = controller.glideCount
         controller.pan(by: CGSize(width: 5, height: 5))
         controller.zoom(by: 1.1, around: .zero)
-        controller.move([id], from: controller.desk, by: CGSize(width: 40, height: 0))
+        controller.move([id], by: CGSize(width: 40, height: 0))
         XCTAssertEqual(controller.glideCount, before)
         controller.showAll()
         XCTAssertGreaterThan(controller.glideCount, before)

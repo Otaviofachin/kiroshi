@@ -85,6 +85,18 @@ public struct Shortcut: Codable, Equatable, Identifiable, Sendable {
         self.name = name
         self.command = command
     }
+
+    /// As it can be saved and typed into a shell: one line, with a name. Nil without a command.
+    public var cleaned: Shortcut? {
+        let command = singleLine(command), name = singleLine(name)
+        guard !command.isEmpty else { return nil }
+        return Shortcut(id: id, name: name.isEmpty ? command : name, command: command)
+    }
+}
+
+public func singleLine(_ text: String) -> String {
+    String(String.UnicodeScalarView(text.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : $0 }))
+        .trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 public enum ThemeChoice: String, Codable, Sendable {
@@ -126,6 +138,10 @@ public struct Desk: Codable, Equatable, Sendable {
         panes.first { $0.id == id }
     }
 
+    public func group(_ id: UUID) -> PaneGroup? {
+        groups.first { $0.id == id }
+    }
+
     /// Panes of a group, or the loose ones when `groupID` is nil.
     public func panes(in groupID: UUID?) -> [Pane] {
         panes.filter { $0.groupID == groupID }
@@ -149,6 +165,16 @@ public struct Desk: Codable, Equatable, Sendable {
         if panes[index].lastUsed == useCounter { lastFolder = folder }
     }
 
+    public mutating func renamePane(_ paneID: UUID, to title: String) {
+        guard let index = panes.firstIndex(where: { $0.id == paneID }) else { return }
+        panes[index].title = title
+    }
+
+    public mutating func renameGroup(_ groupID: UUID, to name: String) {
+        guard let index = groups.firstIndex(where: { $0.id == groupID }) else { return }
+        groups[index].name = name
+    }
+
     public func moving(_ paneIDs: [UUID], by delta: CGSize) -> Desk {
         var desk = self
         for index in panes.indices where paneIDs.contains(panes[index].id) {
@@ -164,16 +190,16 @@ public struct Desk: Codable, Equatable, Sendable {
         if let expansion = pane.expansion { pane.frame.size = expansion.originalSize }
         pane.expansion = nil
         closedPanes = (closedPanes + [pane]).suffix(rememberedClosedPanes)
+        removeEmptyGroups()
     }
 
     @discardableResult
     public mutating func reopenLastClosed() -> UUID? {
         guard var pane = closedPanes.popLast() else { return nil }
         if !groups.contains(where: { $0.id == pane.groupID }) { pane.groupID = nil }
-        if panes.contains(where: { $0.frame.isNear(pane.frame, within: 0) }) {
-            pane.frame = frameForNewPane(size: pane.frame.size, in: pane.groupID, near: nil)
-        }
+        let isTaken = panes.contains { $0.frame.isNear(pane.frame, within: 0) }
         panes.append(pane)
+        if isTaken { place(pane.id) }
         return pane.id
     }
 }

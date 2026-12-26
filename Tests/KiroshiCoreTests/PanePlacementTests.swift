@@ -24,7 +24,7 @@ final class PanePlacementTests: XCTestCase {
 
     func testNewLoosePaneKeepsDistanceFromEveryone() {
         let frame = sampleDesk.frameForNewPane(size: size, in: nil, near: nil)
-        XCTAssertEqual(frame.origin, CGPoint(x: 0, y: 420))
+        XCTAssertEqual(frame.origin, CGPoint(x: 0, y: 470))
     }
 
     func testNewPaneUsesTheClickedPointWhenFree() {
@@ -34,7 +34,7 @@ final class PanePlacementTests: XCTestCase {
 
     func testClickedPointTooCloseToSomeoneIsIgnored() {
         let frame = sampleDesk.frameForNewPane(size: size, in: nil, near: CGPoint(x: 900, y: 300))
-        XCTAssertEqual(frame.origin, CGPoint(x: 0, y: 420))
+        XCTAssertEqual(frame.origin, CGPoint(x: 0, y: 470))
     }
 
     func testManyLoosePanesFormAGridInsteadOfATower() throws {

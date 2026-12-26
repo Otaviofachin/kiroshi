@@ -13,7 +13,7 @@ final class ResizeHandleView: NSView {
     private let paneID: UUID
     private let controller: DeskController
     private let mark = CAShapeLayer()
-    private var drag: (start: Desk, location: NSPoint)?
+    private var dragStart: NSPoint?
 
     init(edges: ResizeEdges, paneID: UUID, controller: DeskController) {
         self.edges = edges
@@ -103,20 +103,23 @@ final class ResizeHandleView: NSView {
         if growsInPlace, event.clickCount == 2 {
             controller.toggleExpansion(paneID)
         } else {
-            drag = (controller.desk, event.locationInWindow)
+            dragStart = event.locationInWindow
+            controller.beginGesture()
         }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let drag else { return }
+        guard let dragStart else { return }
         let zoom = controller.desk.camera.zoom
-        controller.resize(paneID, edges: edges, from: drag.start, by: CGSize(
-            width: (event.locationInWindow.x - drag.location.x) / zoom,
-            height: (drag.location.y - event.locationInWindow.y) / zoom
+        controller.resize(paneID, edges: edges, by: CGSize(
+            width: (event.locationInWindow.x - dragStart.x) / zoom,
+            height: (dragStart.y - event.locationInWindow.y) / zoom
         ))
     }
 
     override func mouseUp(with event: NSEvent) {
-        drag = nil
+        guard dragStart != nil else { return }
+        dragStart = nil
+        controller.endGesture()
     }
 }

@@ -88,4 +88,13 @@ final class CameraTests: XCTestCase {
         XCTAssertEqual(middle.origin, CGPoint(x: 155, y: -15))
         XCTAssertTrue(middle.zoom > 0.4 && middle.zoom < 1)
     }
+
+    func testShowingKeepsTheZoomWhenEverythingFits() {
+        let viewport = CGSize(width: 1000, height: 800)
+        let near = Camera(zoom: 1).showing(CGRect(x: 1200, y: 100, width: 400, height: 300), in: viewport)
+        XCTAssertEqual(near.zoom, 1)
+        XCTAssertTrue(CGRect(origin: near.origin, size: viewport).contains(CGRect(x: 1200, y: 100, width: 400, height: 300)))
+        let wide = CGRect(x: 0, y: 0, width: 1500, height: 300)
+        XCTAssertEqual(Camera(zoom: 1).showing(wide, in: viewport), .fitting(wide, in: viewport))
+    }
 }

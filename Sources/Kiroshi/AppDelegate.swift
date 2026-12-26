@@ -19,6 +19,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController = DeskWindowController(controller: controller)
         windowController?.window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
+        addShortcutsForInstalledTools(to: controller)
+    }
+
+    private func addShortcutsForInstalledTools(to controller: DeskController) {
+        let shell = shellLaunch(paneID: UUID(), environment: ProcessInfo.processInfo.environment, integration: nil)
+        Task {
+            controller.addShortcuts(forTools: await installedTools(["claude", "codex"], launch: shell))
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
