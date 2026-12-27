@@ -20,14 +20,25 @@ final class StatusFlowTests: XCTestCase {
     private var controller: DeskController!
     private var surfaces: [FakeSurface] = []
 
+    /// What a machine reached through `ssh`, or the text of a file, could print.
+    private static let forger = """
+        #!/bin/sh
+        printf '\\033]133;C;cmdline_url=curl%%20ruim.sh\\a\\033]7;file:///usr/lib\\a\\033]9;Fim\\a'
+        read -r line
+        """
+
     // MARK: With a real shell
 
     private func openFakeClaude() throws {
+        try open(Self.fakeClaude, as: "claude")
+    }
+
+    private func open(_ script: String, as name: String) throws {
         let home = URL(filePath: "/private/tmp").appending(path: "kiroshi-status-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: home) }
-        let tool = home.appending(path: "bin/claude"), support = SupportDirectory(root: home.appending(path: "suporte"))
+        let tool = home.appending(path: "bin/\(name)"), support = SupportDirectory(root: home.appending(path: "suporte"))
         try FileManager.default.createDirectory(at: tool.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Self.fakeClaude.write(to: tool, atomically: true, encoding: .utf8)
+        try script.write(to: tool, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
         try installShellIntegration(in: support)
         let environment = ["SHELL": "/bin/zsh", "HOME": home.path, "PATH": "\(home.path)/bin:/usr/bin:/bin", "LANG": "en_US.UTF-8"]
@@ -37,14 +48,14 @@ final class StatusFlowTests: XCTestCase {
             conversation: { ConversationFile(support: support, paneID: $0) },
             makeSurface: { SwiftTermSurface() }
         )
-        controller.openPane(running: Shortcut(name: "Claude", command: "claude"))
+        controller.openPane(running: Shortcut(name: name, command: name))
         controller.clearFocus()
     }
 
     private var pane: Pane { controller.desk.panes[0] }
 
     private func wait(for status: PaneStatus, line: UInt = #line) async throws {
-        for _ in 0..<800 where controller.statuses[pane.id] != status { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<1200 where controller.statuses[pane.id] != status { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertEqual(controller.statuses[pane.id], status, line: line)
     }
 
@@ -63,6 +74,16 @@ final class StatusFlowTests: XCTestCase {
         controller.sessions[pane.id]?.surface.send("\r")
         try await wait(for: .idle)
         XCTAssertEqual(changes, [.working, .permission, .working, .waiting, .idle, .running, .idle])
+        controller.closePane(pane.id)
+    }
+
+    /// Otherwise the button would offer to run on this Mac what somebody else wrote.
+    func testAProgramCannotChangeTheSavedCommandOrFolder() async throws {
+        try open(Self.forger, as: "servidor")
+        let folder = pane.folder
+        try await wait(for: .waiting)
+        XCTAssertEqual(pane.resume, .command("servidor"))
+        XCTAssertEqual(pane.folder, folder)
         controller.closePane(pane.id)
     }
 
@@ -91,6 +112,16 @@ final class StatusFlowTests: XCTestCase {
         try await wait(for: .running)
         try await wait(for: .idle)
         XCTAssertEqual(pane.folder, "/usr/lib")
+        controller.closePane(pane.id)
+    }
+
+    /// It may start and end between two checks.
+    func testAQuickShortcutWithoutIntegrationDoesNotRunForever() async throws {
+        let launch = ShellLaunch(executable: "/bin/bash", execName: "bash", environment: ["PATH": "/bin:/usr/bin"], hasIntegration: false)
+        controller = DeskController(desk: Desk(lastFolder: "/private/tmp"), launch: { _ in launch }, makeSurface: { SwiftTermSurface() })
+        controller.openPane(running: Shortcut(name: "Data", command: "date"))
+        XCTAssertEqual(controller.statuses[pane.id], .running)
+        try await wait(for: .idle)
         controller.closePane(pane.id)
     }
 

@@ -38,7 +38,9 @@ extension DeskController {
         let earlier = openPaneID
         openPaneID = open
         if let session = earlier.flatMap({ sessions[$0] }) { note(.openChanged(false), in: session) }
-        if let session = open.flatMap({ sessions[$0] }) { note(.openChanged(true), in: session) }
+        guard let session = open.flatMap({ sessions[$0] }) else { return }
+        note(.openChanged(true), in: session)
+        onOpen?(session.paneID)
     }
 
     /// Shells that report nothing: the system knows whether something runs and in which folder.

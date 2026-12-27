@@ -40,6 +40,15 @@ final class NotifierTests: XCTestCase {
         XCTAssertEqual(actions, [.post(id, "Terminal pede permissão"), .withdraw(id)])
     }
 
+    /// It still needs an answer, but the user is already looking at it.
+    func testOpeningAPermissionTakesItsNoticeAway() {
+        controller.isAppActive = false
+        surface.onEvent?(.agent(.permission))
+        controller.isAppActive = true
+        XCTAssertEqual(controller.statuses[id], .permission)
+        XCTAssertEqual(actions, [.post(id, "Terminal pede permissão"), .withdraw(id)])
+    }
+
     func testSilentWithTheAppInFront() {
         controller.clearFocus()
         surface.onEvent?(.agent(.done))

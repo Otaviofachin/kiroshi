@@ -9,6 +9,9 @@ public struct ShellLaunch: Equatable, Sendable {
     /// Whether the shell reports folders, commands and when it is ready.
     public var hasIntegration: Bool
 
+    /// Proves that a report comes from this shell.
+    public var token: String? { environment["KIROSHI_TOKEN"] }
+
     public init(executable: String, execName: String, environment: [String: String], hasIntegration: Bool) {
         self.executable = executable
         self.execName = execName
@@ -33,6 +36,7 @@ public func shellLaunch(paneID: UUID, environment: [String: String], integration
     if let support {
         childEnvironment["KIROSHI_USER_ZDOTDIR"] = environment["ZDOTDIR"]
         childEnvironment["ZDOTDIR"] = support.shell.path
+        childEnvironment["KIROSHI_TOKEN"] = UUID().uuidString
         childEnvironment["KIROSHI_CLAUDE_SETTINGS"] = support.claudeSettings.path
         childEnvironment["KIROSHI_CONVERSATION_FILE"] = support.conversationFile(for: paneID).path
     }
@@ -55,10 +59,4 @@ func shellLanguage(systemLocale: String) -> String {
     guard let locale = newlocale(LC_CTYPE_MASK, candidate, nil) else { return "en_US.UTF-8" }
     freelocale(locale)
     return candidate
-}
-
-public func localHostNames() -> Set<String> {
-    var buffer = [CChar](repeating: 0, count: 256)
-    guard gethostname(&buffer, buffer.count - 1) == 0 else { return [] }
-    return [String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)]
 }

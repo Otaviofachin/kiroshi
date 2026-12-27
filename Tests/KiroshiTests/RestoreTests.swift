@@ -33,6 +33,16 @@ final class RestoreTests: XCTestCase {
         XCTAssertEqual(controller.resumeTitle(controller.desk.panes[0].id), "Rodar npm run dev")
     }
 
+    /// Shells without integration do not say which command runs, only that one does.
+    func testNothingIsTypedIntoARunningProgram() {
+        open([pane("Front", resume: .command("npm run dev"))], hasIntegration: false)
+        let id = controller.desk.panes[0].id
+        controller.sessions[id]?.note(.busy(true), at: .now)
+        XCTAssertNil(controller.resumeTitle(id))
+        controller.resume(id)
+        XCTAssertEqual(surfaces[0].sent, [])
+    }
+
     func testResumeButtonRunsTheSavedCommand() {
         open([pane("Front", resume: .command("npm run dev"))])
         let id = controller.desk.panes[0].id

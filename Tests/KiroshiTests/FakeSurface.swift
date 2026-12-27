@@ -4,6 +4,7 @@ import KiroshiSystem
 @testable import Kiroshi
 
 /// A terminal that only records what it was asked to do.
+@MainActor
 final class FakeSurface: TerminalSurface {
     private let focusable = FocusableView()
     var view: NSView { focusable }

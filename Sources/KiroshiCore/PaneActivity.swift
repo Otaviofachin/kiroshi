@@ -53,6 +53,8 @@ public enum PaneEvent: Equatable, Sendable {
 public struct PaneActivity: Equatable, Sendable {
     /// A command typed by the user that fails sooner than this was probably seen failing.
     private static let unattendedAfter: TimeInterval = 10
+    /// How long a shell may take to open and start what the app typed.
+    private static let startsWithin: TimeInterval = 3
     /// Ctrl+C and Ctrl+Z.
     private static let exitCodesOfTheUser = [130, 146]
 
@@ -75,13 +77,13 @@ public struct PaneActivity: Equatable, Sendable {
     public init() {}
 
     public var runningCommand: String? { command?.text }
+    public var isRunning: Bool { command != nil || isBusy }
 
     public var status: PaneStatus {
         if isPaused { return .paused }
         if agent == .permission { return .permission }
         if let call { return call }
         if agent == .working { return .working }
-        let isRunning = command != nil || isBusy
         return isRunning && agent == nil ? .running : .idle
     }
 
@@ -94,7 +96,7 @@ public struct PaneActivity: Equatable, Sendable {
         case .agent(let state): changeAgent(to: state)
         case .interruptSent: command?.wasInterrupted = true
         case .commandRequested(let text): start(text, at: date, isFromApp: true)
-        case .busy(let isBusy): changeBusy(to: isBusy)
+        case .busy(let isBusy): changeBusy(to: isBusy, at: date)
         case .openChanged(let isOpen):
             self.isOpen = isOpen
             if isOpen { call = nil }
@@ -122,7 +124,7 @@ public struct PaneActivity: Equatable, Sendable {
 
     private mutating func changeAgent(to state: AgentState?) {
         agent = state
-        hasReportedStatus = true
+        if state != nil { hasReportedStatus = true }
         switch state {
         case .waiting, .done, .error: call = isOpen ? nil : .waiting
         case .working, .permission: call = nil
@@ -136,8 +138,9 @@ public struct PaneActivity: Equatable, Sendable {
         call = .waiting
     }
 
-    private mutating func changeBusy(to isBusy: Bool) {
-        if self.isBusy, !isBusy { command = nil }
+    private mutating func changeBusy(to isBusy: Bool, at date: Date) {
+        let hadTimeToStart = command.map { date.timeIntervalSince($0.startedAt) > Self.startsWithin } ?? false
+        if !isBusy, self.isBusy || hadTimeToStart { command = nil }
         self.isBusy = isBusy
     }
 
