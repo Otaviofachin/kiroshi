@@ -16,6 +16,8 @@ public struct Pane: Codable, Equatable, Identifiable, Sendable {
     public var expansion: Expansion?
     /// What the "run again" button does. Nil when nothing was running.
     public var resume: ResumeAction?
+    /// How the program that was running asked to be brought back, which is better than typing its command again.
+    public var program: ResumableProgram?
 
     public init(
         id: UUID = UUID(),
@@ -25,7 +27,8 @@ public struct Pane: Codable, Equatable, Identifiable, Sendable {
         frame: CGRect,
         lastUsed: Int = 0,
         expansion: Expansion? = nil,
-        resume: ResumeAction? = nil
+        resume: ResumeAction? = nil,
+        program: ResumableProgram? = nil
     ) {
         self.id = id
         self.title = title
@@ -35,6 +38,7 @@ public struct Pane: Codable, Equatable, Identifiable, Sendable {
         self.lastUsed = lastUsed
         self.expansion = expansion
         self.resume = resume
+        self.program = program
     }
 }
 
@@ -160,9 +164,16 @@ public struct Desk: Codable, Equatable, Sendable {
         if panes[index].lastUsed == useCounter { lastFolder = folder }
     }
 
+    /// Another command, or none. The program of the earlier one no longer counts.
     public mutating func setResume(_ action: ResumeAction?, of paneID: UUID) {
         guard let index = panes.firstIndex(where: { $0.id == paneID }) else { return }
         panes[index].resume = action
+        panes[index].program = nil
+    }
+
+    public mutating func setProgram(_ program: ResumableProgram?, of paneID: UUID) {
+        guard let index = panes.firstIndex(where: { $0.id == paneID }) else { return }
+        panes[index].program = program
     }
 
     public mutating func renamePane(_ paneID: UUID, to title: String) {

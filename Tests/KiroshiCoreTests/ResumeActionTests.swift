@@ -101,6 +101,8 @@ final class ResumeActionTests: XCTestCase {
 
     func testLeavingTheShellIsNotSomethingToRunAgain() {
         for command in ["exit", "exit 1", "logout", "exec zsh"] { XCTAssertNil(resumeAction(for: command), command) }
+        for command in ["fg", "fg %2", "%1", "%vim"] { XCTAssertNil(resumeAction(for: command), "um shell novo não tem o que estava suspenso") }
+        XCTAssertEqual(resumeAction(for: "fgrep -r x ."), .command("fgrep -r x ."))
     }
 
     func testOnlyTheGivenPaneRemembersWhatToRun() {

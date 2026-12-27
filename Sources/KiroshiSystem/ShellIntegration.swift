@@ -5,6 +5,7 @@ public func installShellIntegration(in support: SupportDirectory) throws {
     let manager = FileManager.default
     try manager.createDirectory(at: support.shell, withIntermediateDirectories: true)
     try manager.createDirectory(at: support.conversations, withIntermediateDirectories: true)
+    try manager.createDirectory(at: support.programs, withIntermediateDirectories: true)
     try zshIntegration.write(to: support.shell.appending(path: ".zshenv"), atomically: true, encoding: .utf8)
     try claudeSettings.write(to: support.claudeSettings, atomically: true, encoding: .utf8)
 }
@@ -97,6 +98,21 @@ if [[ -o interactive ]]; then
   _kiroshi_precmd() {
     _kiroshi_finish $?
     _kiroshi_folder
+  }
+
+  # Volta com o programa que pediu para ser retomado. Os argumentos chegam como dados, sem que o shell os interprete,
+  # e o `command` impede que uma função ou um comando interno de mesmo nome rode no lugar.
+  \#(resumeProgramCommand)() {
+    emulate -L zsh
+    local item
+    local -a items
+    if [[ ! -r $KIROSHI_PROGRAM_FILE ]]; then
+      print 'Nada para retomar.'
+      return 1
+    fi
+    while IFS= read -r -d '' item; do items+=("$item"); done < "$KIROSHI_PROGRAM_FILE"
+    command rm -f -- "$KIROSHI_PROGRAM_FILE"
+    ( builtin cd -q -- "$items[1]" && command "${(@)items[2,-1]}" )
   }
 
   _kiroshi_prepare() {

@@ -6,6 +6,7 @@ enum SurfaceEvent: Equatable {
     case signal(TerminalSignal)
     /// Nil when the program stopped reporting its status.
     case agent(AgentState?)
+    case resume(ResumeReport)
     case bell
     case interruptSent
     case exited(Int32?)

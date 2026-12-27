@@ -30,12 +30,14 @@ final class ResumeButton: NSButton {
         true
     }
 
-    /// - Parameter text: nil hides the button.
-    func show(_ text: String?, in area: CGRect) {
+    /// - Parameters:
+    ///   - text: nil hides the button.
+    ///   - detail: shown when the pointer rests on the button. Nil shows the text, which may not fit.
+    func show(_ text: String?, detail: String?, in area: CGRect) {
         isHidden = text == nil
+        toolTip = detail ?? text
         guard let text, text != title else { return }
         title = text
-        toolTip = text
         updateTitle()
         place(in: area)
     }

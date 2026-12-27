@@ -16,10 +16,15 @@ public struct SupportDirectory: Sendable {
     public var shell: URL { root.appending(path: "shell") }
     public var claudeSettings: URL { root.appending(path: "claude-settings.json") }
     public var conversations: URL { root.appending(path: "conversations") }
+    public var programs: URL { root.appending(path: "programs") }
     public var state: URL { root.appending(path: "state.json") }
     public var lock: URL { root.appending(path: "desk.lock") }
 
     func conversationFile(for paneID: UUID) -> URL {
         conversations.appending(path: "\(paneID.uuidString).json")
+    }
+
+    func programFile(for paneID: UUID) -> URL {
+        programs.appending(path: paneID.uuidString)
     }
 }

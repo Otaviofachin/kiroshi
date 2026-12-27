@@ -26,6 +26,29 @@ final class ShellProcessTests: XCTestCase {
         XCTAssertNil(home.launch(shell: "/bin/bash").token)
     }
 
+    /// Programs can read this one, so it must not be the one that lets the shell be believed.
+    func testProgramsHaveATokenOfTheirOwn() throws {
+        let home = try TestHome(), launch = home.launch()
+        let token = try XCTUnwrap(launch.programToken)
+        XCTAssertNotNil(token.wholeMatch(of: /[A-Za-z0-9_-]{22,64}/), token)
+        XCTAssertNotEqual(token, launch.token)
+        XCTAssertNotEqual(token, home.launch().programToken)
+    }
+
+    /// Its presence tells programs that they can be brought back, and that takes the integration.
+    func testATokenFromAnotherTerminalIsNotPassedOn() throws {
+        let home = try TestHome(), inherited = ["OSC7577_TOKEN": "token-de-outro-terminal"]
+        XCTAssertNil(home.launch(shell: "/bin/bash", extra: inherited).programToken)
+        XCTAssertNil(shellLaunch(paneID: UUID(), environment: ["SHELL": "/bin/zsh"].merging(inherited) { $1 }, integration: nil).programToken)
+        XCTAssertNotEqual(home.launch(extra: inherited).programToken, "token-de-outro-terminal")
+    }
+
+    func testOnlyShellsWithIntegrationBringProgramsBack() throws {
+        let home = try TestHome(), inherited = ["KIROSHI_PROGRAM_FILE": "/tmp/de-outro-terminal"]
+        XCTAssertNotNil(home.launch().programFile)
+        XCTAssertNil(home.launch(shell: "/bin/bash", extra: inherited).programFile)
+    }
+
     func testAnInvalidSystemLocaleFallsBackToEnglish() {
         XCTAssertEqual(shellLanguage(systemLocale: "pt_BR"), "pt_BR.UTF-8")
         XCTAssertEqual(shellLanguage(systemLocale: "en_XX"), "en_US.UTF-8")
@@ -61,6 +84,94 @@ final class ShellProcessTests: XCTestCase {
         XCTAssertEqual(shell.process.folder, home.url.path + "/web")
     }
 
+    func testKnowsWhichProcessesRunInTheTerminal() throws {
+        let home = try TestHome(files: ["web/nada": ""])
+        let shell = TestShell(home.launch(), folder: home.url.path), other = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        shell.type("(cd web; exec sh -c 'echo $$ > ../pid; sleep 30')")
+        var program: pid_t?
+        XCTAssertTrue(shell.wait {
+            let written = try? String(contentsOf: home.url.appending(path: "pid"), encoding: .utf8)
+            program = written.flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            return program != nil
+        })
+        let pid = try XCTUnwrap(program)
+        let start = try XCTUnwrap(shell.process.start(of: pid))
+        XCTAssertEqual(start.timeIntervalSinceNow, 0, accuracy: 10)
+        XCTAssertEqual(shell.process.start(of: pid), start)
+        XCTAssertEqual(shell.process.folder(of: pid), home.url.path + "/web")
+        XCTAssertNil(other.process.start(of: pid))
+        for stranger in [getpid(), 1, 0, -1, pid_t.max] { XCTAssertNil(shell.process.start(of: stranger), "\(stranger)") }
+        kill(pid, SIGKILL)
+        XCTAssertTrue(shell.wait { shell.process.start(of: pid) == nil })
+    }
+
+    func testKnowsWhichProcessOpenedEachOther() throws {
+        let (shell, outer, inner) = try openProgramInsideAnother()
+        XCTAssertEqual(Set(shell.process.programs), [outer, inner])
+        XCTAssertEqual(Array(shell.process.line(to: inner).dropFirst()), [outer, inner])
+        XCTAssertTrue(shell.process.isOpenedByShell(outer))
+        XCTAssertFalse(shell.process.isOpenedByShell(inner))
+        for stranger in [getpid(), 1, 0, -1, pid_t.max] { XCTAssertFalse(shell.process.isOpenedByShell(stranger), "\(stranger)") }
+        kill(outer, SIGKILL)
+        XCTAssertTrue(shell.wait { shell.process.line(to: inner) == [inner] })
+        XCTAssertEqual(shell.process.programs, [inner])
+    }
+
+    func testKnowsWhichProgramHasTheKeyboard() throws {
+        let (shell, outer, inner) = try openProgramInsideAnother()
+        for process in [outer, inner] {
+            XCTAssertTrue(shell.process.isInFront(process))
+            XCTAssertFalse(shell.process.isSuspended(process))
+        }
+        XCTAssertFalse(shell.process.isInFront(getpid()))
+        shell.type("\u{1A}")
+        XCTAssertTrue(shell.wait { shell.process.isSuspended(outer) && !shell.process.isInFront(outer) })
+        shell.type("fg")
+        XCTAssertTrue(shell.wait { !shell.process.isSuspended(outer) && shell.process.isInFront(outer) })
+    }
+
+    /// As an agent that lends the terminal to an editor.
+    func testAProgramIsInFrontThroughWhatItOpened() throws {
+        let home = try TestHome(), shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        shell.type("zsh -f")
+        XCTAssertTrue(shell.wait { shell.process.programs.count == 1 && shell.process.isBusy })
+        let inner = try XCTUnwrap(shell.process.programs.first)
+        XCTAssertTrue(shell.wait { shell.process.isInFront(inner) })
+        shell.type("setopt monitor; true | sleep 30")
+        XCTAssertTrue(shell.wait { shell.process.programs.contains { $0 != inner && shell.process.name(of: $0) == "sleep" } })
+        // The first of the pipeline gives its number to the group, and is gone.
+        usleep(100_000)
+        XCTAssertEqual(shell.process.programs.count, 2)
+        XCTAssertTrue(shell.process.isInFront(inner))
+    }
+
+    func testEndsASuspendedProgramOnlyWhenAsked() async throws {
+        for isAsked in [true, false] {
+            let (shell, outer, inner) = try openProgramInsideAnother(ignoringHangUp: true)
+            shell.type("\u{1A}")
+            XCTAssertTrue(shell.wait { !shell.process.isBusy })
+            await shell.process.ending(with: isAsked ? [outer] : []).end(gracePeriod: .milliseconds(300))
+            XCTAssertEqual(shell.wait(1) { kill(outer, 0) != 0 && kill(inner, 0) != 0 }, isAsked)
+            [outer, inner].forEach { kill($0, SIGKILL) }
+        }
+    }
+
+    private func openProgramInsideAnother(ignoringHangUp: Bool = false) throws -> (shell: TestShell, outer: pid_t, inner: pid_t) {
+        let home = try TestHome(), shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.process.programs, [])
+        shell.type("sh -c '\(ignoringHangUp ? "trap \"\" HUP; " : "")sleep 30 & echo $$ $! > pids; wait; sleep 30'")
+        var pids: [pid_t] = []
+        XCTAssertTrue(shell.wait {
+            let written = (try? String(contentsOf: home.url.appending(path: "pids"), encoding: .utf8)) ?? ""
+            pids = written.split(whereSeparator: \.isWhitespace).compactMap { pid_t($0) }
+            return pids.count == 2
+        })
+        return try (shell, XCTUnwrap(pids.first), XCTUnwrap(pids.last))
+    }
+
     /// A shell that says it runs something while the system sees it waiting is taken as one that stopped reporting.
     func testTheSystemSeesEveryKindOfRunningCommand() throws {
         let home = try TestHome()
@@ -90,7 +201,7 @@ final class ShellProcessTests: XCTestCase {
         shell.type("sleep 61.37")
         XCTAssertTrue(shell.wait { shell.process.isBusy })
         let started = Date()
-        await shell.process.ending.end(gracePeriod: .seconds(3))
+        await shell.process.ending().end(gracePeriod: .seconds(3))
         XCTAssertLessThan(Date().timeIntervalSince(started), 1)
         XCTAssertEqual(try runningProcesses(matching: "sleep 61.37"), 0)
     }
@@ -102,7 +213,7 @@ final class ShellProcessTests: XCTestCase {
         shell.type("sh -c 'trap \"\" HUP; sleep 62.41; true'")
         XCTAssertTrue(shell.wait { (try? runningProcesses(matching: "sleep 62.41")) ?? 0 > 0 })
         let started = Date()
-        await shell.process.ending.end(gracePeriod: .milliseconds(300))
+        await shell.process.ending().end(gracePeriod: .milliseconds(300))
         XCTAssertLessThan(Date().timeIntervalSince(started), 1)
         XCTAssertEqual(try runningProcesses(matching: "sleep 62.41"), 0)
     }
@@ -118,7 +229,7 @@ final class ShellProcessTests: XCTestCase {
         }
         let number = dup(closing.descriptor)
         defer { close(number) }
-        let ending = closing.process(on: number).ending
+        let ending = closing.process(on: number).ending()
         XCTAssertEqual(dup2(opened.descriptor, number), number)
 
         await ending.end(gracePeriod: .seconds(3))

@@ -39,7 +39,7 @@ final class DeskController {
     @ObservationIgnored private let launch: (UUID) -> ShellLaunch
     @ObservationIgnored let now: () -> Date
     /// Folder to open instead of one that is gone.
-    @ObservationIgnored private let existingFolder: (String) -> String
+    @ObservationIgnored let existingFolder: (String) -> String
     @ObservationIgnored let conversation: (UUID) -> ConversationFile?
     @ObservationIgnored private let makeSurface: () -> TerminalSurface
     /// The terminal, its earlier status and the new one.
@@ -128,6 +128,8 @@ final class DeskController {
 
     func closePane(_ id: UUID) {
         let reopenable = desk.closedPanes.map(\.id)
+        // What is closed can be reopened, and nothing about it changes from here on.
+        if let session = sessions[id] { checkPrograms(in: session) }
         desk.closePane(id)
         reopenable.filter { id in !desk.closedPanes.contains { $0.id == id } }.forEach { conversation($0)?.remove() }
         selection.remove(id)
@@ -403,30 +405,48 @@ final class DeskController {
         switch event {
         case .signal(let signal):
             if signal != .attention { session.noteReport() }
+            let command = session.runningCommand
             note(.signal(signal), in: session)
-            follow(signal, in: session)
+            follow(signal, after: command, in: session)
         case .agent(let state): note(.agent(state), in: session)
+        case .resume(let report): follow(report, in: session)
         case .bell: note(.bell, in: session)
         case .interruptSent: note(.interruptSent, in: session)
         case .exited: handleExit(of: session)
         }
     }
 
-    private func follow(_ signal: TerminalSignal, in session: PaneSession) {
+    private func follow(_ signal: TerminalSignal, after command: String?, in session: PaneSession) {
         switch signal {
         case .folder(let folder): changeFolder(of: session, to: folder)
         case .ready: session.becomeReady()
-        case .commandStarted(let typed, let expanded):
-            desk.setResume(resumeAction(for: typed, expanded: expanded), of: session.paneID)
-        case .commandFinished: desk.setResume(nil, of: session.paneID)
+        case .commandStarted(let typed, let expanded): followCommand(typed, expanded: expanded, in: session)
+        case .commandFinished: endCommand(command, in: session)
         case .attention: break
         }
     }
 
+    private func followCommand(_ typed: String, expanded: String?, in session: PaneSession) {
+        // What was saved still says how to bring the program back, until it speaks for itself.
+        if typed != resumeProgramCommand { desk.setResume(resumeAction(for: typed, expanded: expanded), of: session.paneID) }
+        followCommandStart(typed, in: session)
+    }
+
+    private func endCommand(_ command: String?, in session: PaneSession) {
+        let action = desk.pane(session.paneID)?.resume
+        desk.setResume(nil, of: session.paneID)
+        followCommandEnd(command, action: action, in: session)
+    }
+
+    func setProgram(_ program: ResumableProgram?, of session: PaneSession) {
+        if desk.pane(session.paneID)?.program != program { desk.setProgram(program, of: session.paneID) }
+    }
+
     /// Its end was never reported, so nothing is known about it.
     func forgetCommand(of session: PaneSession) {
+        let command = session.runningCommand
         note(.signal(.commandFinished(exitCode: 0)), in: session)
-        desk.setResume(nil, of: session.paneID)
+        endCommand(command, in: session)
     }
 
     func changeFolder(of session: PaneSession, to folder: String) {

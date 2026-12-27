@@ -12,7 +12,8 @@ extension DeskController {
 
     /// Ends what the terminal reports and returns the shell that still has to end.
     func stop(_ session: PaneSession) -> EndingShell? {
-        reportingChange(of: session) { session.stop() }
+        checkPrograms(in: session)
+        return reportingChange(of: session) { session.stop() }
     }
 
     func run(_ command: String, in session: PaneSession) {
@@ -55,6 +56,7 @@ extension DeskController {
     private func checkProcesses() {
         for session in sessions.values where session.needsChecking {
             if session.noticeSilence() { forgetCommand(of: session) }
+            checkPrograms(in: session)
             if !session.hasIntegration { askSystem(about: session) }
         }
         guard !sessions.values.contains(where: \.needsChecking) else { return }

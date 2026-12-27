@@ -94,12 +94,14 @@ final class GroupingTests: XCTestCase {
     func testDuplicateStartsWithoutResumeOrExpansion() throws {
         var desk = sampleDesk
         desk[a2].resume = .command("npm run dev")
+        desk[a2].program = ResumableProgram(arguments: ["codex"], folder: nil)
         desk.toggleExpansion(a2)
         let copy = desk[try XCTUnwrap(desk.duplicatePane(a2))]
         XCTAssertEqual([copy.title, copy.folder], ["Front", "/u/p/loja-web"])
         XCTAssertEqual(copy.groupID, groupA)
         XCTAssertEqual(copy.frame.size, sampleDesk[a2].frame.size)
         XCTAssertNil(copy.resume)
+        XCTAssertNil(copy.program)
         XCTAssertNil(copy.expansion)
         XCTAssertEqual(desk.overlaps, [])
         XCTAssertNil(desk.duplicatePane(UUID()))

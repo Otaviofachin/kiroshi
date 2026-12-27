@@ -89,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let controller else { return .terminateNow }
         let running = controller.runningCommands
         guard running.isEmpty || confirmQuitting(running: running) else { return .terminateCancel }
+        controller.checkPrograms()
         autosave?.finish()
         // Nothing is saved from here on, so another copy may open while the terminals end.
         deskLock = nil

@@ -80,7 +80,7 @@ final class SwiftTermSurface: TerminalSurface {
     }
 
     func start(_ launch: ShellLaunch, folder: String) {
-        observeSignals(token: launch.token)
+        observeSignals(token: launch.token, programToken: launch.programToken)
         terminal.startProcess(
             executable: launch.executable,
             args: [],
@@ -118,8 +118,13 @@ final class SwiftTermSurface: TerminalSurface {
     }
 
     /// Reports arrive on a background queue; the main queue keeps their order, which `Task` would not.
-    private func observeSignals(token: String?) {
-        observation = terminal.observeOscEvents(codes: [7, 9, 133, 777]) { [weak self] event in
+    private func observeSignals(token: String?, programToken: String?) {
+        observation = terminal.observeOscEvents(codes: [7, 9, 133, 777, 7577]) { [weak self] event in
+            if event.code == 7577 {
+                let report = programToken.flatMap { resumeReport(payload: event.payload, token: $0, now: .now) }
+                if let report { DispatchQueue.main.async { self?.onEvent?(.resume(report)) } }
+                return
+            }
             guard let signal = terminalSignal(code: event.code, payload: event.payload, token: token) else { return }
             DispatchQueue.main.async {
                 self?.onEvent?(.signal(signal))

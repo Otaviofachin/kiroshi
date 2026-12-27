@@ -17,6 +17,7 @@ final class PaneView: NSView {
     private var isSelected = false
     private var showsCard = false
     private var resumeTitle: String?
+    private var resumeDetail: String?
     private var drag: (location: NSPoint, hasMoved: Bool)?
 
     init(session: PaneSession, controller: DeskController) {
@@ -56,6 +57,7 @@ final class PaneView: NSView {
         header.show(title: pane.title, folder: session.folderLabel, path: pane.folder, status: session.status)
         card.show(title: pane.title, folder: session.folderLabel, status: session.status)
         resumeTitle = controller.resumeTitle(pane.id)
+        resumeDetail = controller.resumeDetail(pane.id)
         updateResumeButton()
         handles.forEach { $0.isHidden = isEnlarged }
         updateBorder()
@@ -76,7 +78,7 @@ final class PaneView: NSView {
     }
 
     private func updateResumeButton() {
-        resumeButton.show(showsCard ? nil : resumeTitle, in: bounds)
+        resumeButton.show(showsCard ? nil : resumeTitle, detail: resumeDetail, in: bounds)
     }
 
     /// Whether a click here goes to the program inside instead of to the window.

@@ -11,6 +11,10 @@ public struct ShellLaunch: Equatable, Sendable {
 
     /// Proves that a report comes from this shell.
     public var token: String? { environment["KIROSHI_TOKEN"] }
+    /// Proves that a request to be brought back comes from a program of this terminal.
+    public var programToken: String? { environment["OSC7577_TOKEN"] }
+    /// Nil when the shell cannot bring programs back.
+    public var programFile: ProgramFile? { environment["KIROSHI_PROGRAM_FILE"].map { ProgramFile(file: URL(filePath: $0)) } }
 
     public init(executable: String, execName: String, environment: [String: String], hasIntegration: Bool) {
         self.executable = executable
@@ -39,6 +43,8 @@ public func shellLaunch(paneID: UUID, environment: [String: String], integration
         childEnvironment["KIROSHI_TOKEN"] = UUID().uuidString
         childEnvironment["KIROSHI_CLAUDE_SETTINGS"] = support.claudeSettings.path
         childEnvironment["KIROSHI_CONVERSATION_FILE"] = support.conversationFile(for: paneID).path
+        childEnvironment["KIROSHI_PROGRAM_FILE"] = support.programFile(for: paneID).path
+        childEnvironment["OSC7577_TOKEN"] = UUID().uuidString
     }
     return ShellLaunch(
         executable: executable,
@@ -49,7 +55,7 @@ public func shellLaunch(paneID: UUID, environment: [String: String], integration
 }
 
 private func isLeftoverFromAnotherTerminal(_ variable: String) -> Bool {
-    variable == "CLAUDECODE" || variable == "TERM_SESSION_ID" || variable == "TERM_PROGRAM_VERSION"
+    ["CLAUDECODE", "TERM_SESSION_ID", "TERM_PROGRAM_VERSION", "OSC7577_TOKEN", "KIROSHI_PROGRAM_FILE"].contains(variable)
         || variable.hasPrefix("CLAUDE_CODE_") || variable.hasPrefix("TMUX")
 }
 
