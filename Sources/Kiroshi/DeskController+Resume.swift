@@ -52,7 +52,7 @@ extension DeskController {
     }
 
     func endAll() async {
-        await endShells(sessions.values.compactMap { $0.stop() })
+        await endShells(sessions.values.compactMap(stop))
     }
 
     private func runAgain(_ id: UUID) {

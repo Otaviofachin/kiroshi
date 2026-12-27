@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: DeskController?
     private var windowController: DeskWindowController?
     private var autosave: DeskAutosave?
+    private var notifications: SystemNotifications?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let support = SupportDirectory.standard, store = StateStore(file: support.state)
@@ -23,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.focusLastUsed()
         NSApp.activate()
         controller.isAppActive = NSApp.isActive
+        startNotifying(about: controller)
         if opening.isFirst { addShortcutsForInstalledTools(to: controller) }
     }
 
@@ -35,6 +37,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             conversation: { ConversationFile(support: support, paneID: $0) },
             makeSurface: { SwiftTermSurface() }
         )
+    }
+
+    private func startNotifying(about controller: DeskController) {
+        notifications = SystemNotifications { [weak self] in self?.open($0) }
+        guard let notifications else { return }
+        connectNotifier(to: controller, post: notifications.post, withdraw: notifications.withdraw)
+    }
+
+    private func open(_ id: UUID) {
+        NSApp.activate()
+        windowController?.window?.makeKeyAndOrderFront(nil)
+        controller?.focus(id)
     }
 
     private func addShortcutsForInstalledTools(to controller: DeskController) {

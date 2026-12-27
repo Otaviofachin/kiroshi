@@ -41,7 +41,7 @@ Em desenvolvimento, por etapas.
 - [x] Grupos, atalhos e lista lateral
 - [x] Reabrir a mesa como estava
 - [x] Mostrar quem está trabalhando e quem espera você
-- [ ] Notificações do macOS
+- [x] Notificações do macOS
 - [ ] App pronto para baixar e arrastar para Aplicativos, com ícone próprio
 
 O [documento do projeto](docs/superpowers/specs/2026-12-25-kiroshi-design.md) explica as decisões. O terminal é o [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm).
