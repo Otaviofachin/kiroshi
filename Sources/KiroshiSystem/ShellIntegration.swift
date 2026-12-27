@@ -54,10 +54,13 @@ if [[ -o interactive ]]; then
     typeset -g REPLY=$encoded
   }
 
+  # Entre parênteses ou em `$( )`, a pasta do terminal não muda. Fora deles, a saída pode estar indo para um arquivo,
+  # que não pode receber o aviso nem a senha: por isso ele vai direto ao terminal.
   _kiroshi_folder() {
     emulate -L zsh
+    (( ZSH_SUBSHELL )) && return
     _kiroshi_encode "$PWD"
-    printf '\e]7;file://%s%s?kiroshi=%s\a' "$HOST" "$REPLY" "$_kiroshi_token"
+    printf '\e]7;file://%s%s?kiroshi=%s\a' "$HOST" "$REPLY" "$_kiroshi_token" > /dev/tty
   }
 
   # `exec zsh` põe um shell novo no lugar deste, que sem isto viria sem os avisos.
@@ -74,8 +77,14 @@ if [[ -o interactive ]]; then
     emulate -L zsh
     _kiroshi_hand_over "$3" && return
     typeset -g _kiroshi_running=1
+    # Um alias esconde do app que o comando abre uma conversa.
+    local expanded=
+    if [[ $3 != "$1" && $3 == *claude* ]]; then
+      _kiroshi_encode "${3[1,2000]}"
+      expanded=";expanded_url=$REPLY"
+    fi
     _kiroshi_encode "${1[1,2000]}"
-    printf '\e]133;C;kiroshi=%s;cmdline_url=%s\a' "$_kiroshi_token" "$REPLY"
+    printf '\e]133;C;kiroshi=%s;cmdline_url=%s%s\a' "$_kiroshi_token" "$REPLY" "$expanded"
   }
 
   _kiroshi_finish() {

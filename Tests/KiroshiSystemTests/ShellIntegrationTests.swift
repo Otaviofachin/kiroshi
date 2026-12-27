@@ -32,12 +32,55 @@ final class ShellIntegrationTests: XCTestCase {
         XCTAssertTrue(shell.wait { shell.signals.last == .folder(home.url.path + "/pasta com ç") }, "\(shell.signals)")
     }
 
+    /// The terminal stays where it is, and that is where the whole command has to run again.
+    func testAFolderChangeInParenthesesIsNotReported() throws {
+        let home = try TestHome(files: ["web/nada": ""])
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run("(cd web && true)"), 0)
+        XCTAssertFalse(shell.signals.contains(.folder(home.url.path + "/web")), "\(shell.signals)")
+    }
+
+    /// The report would carry the token along with it.
+    func testCapturedOutputHasNoReports() throws {
+        let home = try TestHome(files: ["web/nada": ""])
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run("[[ $(cd web && pwd) == $PWD/web ]]"), 0)
+    }
+
+    /// The folder does change here, so the report still has to arrive.
+    func testRedirectedOutputHasNoReports() throws {
+        let home = try TestHome(files: ["web/nada": ""])
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run("{ cd web; echo fim } > ~/saida.log"), 0)
+        XCTAssertEqual(try String(contentsOf: home.url.appending(path: "saida.log"), encoding: .utf8), "fim\n")
+        XCTAssertTrue(shell.signals.contains(.folder(home.url.path + "/web")), "\(shell.signals)")
+    }
+
     func testReportsCommandsAndExitCodes() throws {
         let home = try TestHome()
         let shell = TestShell(home.launch(), folder: home.url.path)
         XCTAssertTrue(shell.waitUntilReady())
         XCTAssertEqual(shell.run("sh -c 'exit 7' 'é 100%'"), 7)
         XCTAssertTrue(shell.signals.contains(.commandStarted("sh -c 'exit 7' 'é 100%'")), "\(shell.signals)")
+    }
+
+    /// The app has no other way of knowing that `cc` opens a conversation.
+    func testReportsWhatAnAliasOfClaudeStandsFor() throws {
+        let home = try TestHome(files: [".zshrc": "alias cc='claude --model opus' dev='true'", "web/nada": ""])
+        try home.write(Self.fakeClaude, to: "bin/claude", executable: true)
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        for line in ["cc 'é 100%'", "cd web; cc", "claude", "dev"] { XCTAssertEqual(shell.run(line), 0, line) }
+        let started = shell.signals.filter { if case .commandStarted = $0 { true } else { false } }
+        XCTAssertEqual(started, [
+            .commandStarted("cc 'é 100%'", expanded: "claude --model opus 'é 100%'"),
+            .commandStarted("cd web; cc", expanded: "cd web\nclaude --model opus"),
+            .commandStarted("claude"),
+            .commandStarted("dev"),
+        ])
     }
 
     /// The space is how the user asks for a command not to be saved.
@@ -49,7 +92,7 @@ final class ShellIntegrationTests: XCTestCase {
         XCTAssertTrue(shell.signals.contains(.commandStarted(" TOKEN=x true")), "\(shell.signals)")
         _ = shell.run("setopt hist_ignore_space hist_reduce_blanks")
         XCTAssertEqual(shell.run("  TOKEN=y true"), 0)
-        XCTAssertTrue(shell.signals.contains { if case .commandStarted(let text) = $0 { text.hasPrefix(" ") && text.contains("TOKEN=y") } else { false } })
+        XCTAssertTrue(shell.signals.contains { if case .commandStarted(let text, _) = $0 { text.hasPrefix(" ") && text.contains("TOKEN=y") } else { false } })
     }
 
     /// Whoever knew it could speak for the shell.

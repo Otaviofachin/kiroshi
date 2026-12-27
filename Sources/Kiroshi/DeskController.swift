@@ -416,7 +416,8 @@ final class DeskController {
         switch signal {
         case .folder(let folder): changeFolder(of: session, to: folder)
         case .ready: session.becomeReady()
-        case .commandStarted(let command): desk.setResume(resumeAction(for: command), of: session.paneID)
+        case .commandStarted(let typed, let expanded):
+            desk.setResume(resumeAction(for: typed, expanded: expanded), of: session.paneID)
         case .commandFinished: desk.setResume(nil, of: session.paneID)
         case .attention: break
         }

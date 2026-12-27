@@ -4,7 +4,8 @@ import Foundation
 public enum TerminalSignal: Equatable, Sendable {
     case folder(String)
     case ready
-    case commandStarted(String)
+    /// As typed and, when an alias may open a conversation, as the shell understood it.
+    case commandStarted(String, expanded: String? = nil)
     case commandFinished(exitCode: Int)
     case attention
 }
@@ -37,14 +38,17 @@ private func commandSignal(_ text: String, token: String) -> TerminalSignal? {
     case "B":
         return .ready
     case "C":
-        let key = "cmdline_url="
-        guard let field = fields.first(where: { $0.hasPrefix(key) }) else { return nil }
-        return String(field.dropFirst(key.count)).removingPercentEncoding.map(TerminalSignal.commandStarted)
+        guard let typed = decodedField("cmdline_url=", in: fields) else { return nil }
+        return .commandStarted(typed, expanded: decodedField("expanded_url=", in: fields))
     case "D":
         return Int(fields[1]).map { .commandFinished(exitCode: $0) }
     default:
         return nil
     }
+}
+
+private func decodedField(_ key: String, in fields: [Substring]) -> String? {
+    fields.first { $0.hasPrefix(key) }.flatMap { String($0.dropFirst(key.count)).removingPercentEncoding }
 }
 
 /// OSC 9 also carries progress bars and other `number;value` reports, and OSC 777 the inner messages of Warp's plugin.

@@ -33,13 +33,14 @@ final class StatusFlowTests: XCTestCase {
         try open(Self.fakeClaude, as: "claude")
     }
 
-    private func open(_ script: String, as name: String) throws {
+    private func open(_ script: String, as name: String, typing command: String? = nil, configuration: String = "") throws {
         let home = URL(filePath: "/private/tmp").appending(path: "kiroshi-status-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: home) }
         let tool = home.appending(path: "bin/\(name)"), support = SupportDirectory(root: home.appending(path: "suporte"))
         try FileManager.default.createDirectory(at: tool.deletingLastPathComponent(), withIntermediateDirectories: true)
         try script.write(to: tool, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+        try configuration.write(to: home.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
         try installShellIntegration(in: support)
         let environment = ["SHELL": "/bin/zsh", "HOME": home.path, "PATH": "\(home.path)/bin:/usr/bin:/bin", "LANG": "en_US.UTF-8"]
         controller = DeskController(
@@ -48,7 +49,7 @@ final class StatusFlowTests: XCTestCase {
             conversation: { ConversationFile(support: support, paneID: $0) },
             makeSurface: { SwiftTermSurface() }
         )
-        controller.openPane(running: Shortcut(name: name, command: name))
+        controller.openPane(running: Shortcut(name: name, command: command ?? name))
         controller.clearFocus()
     }
 
@@ -106,6 +107,15 @@ final class StatusFlowTests: XCTestCase {
 
     func testPausingAnAgentOffersItsConversation() async throws {
         try openFakeClaude()
+        try await pauseAndResumeConversation()
+    }
+
+    func testPausingAnAgentOpenedByAnAliasOffersItsConversation() async throws {
+        try open(Self.fakeClaude, as: "claude", typing: "cc", configuration: "alias cc='claude --model opus'")
+        try await pauseAndResumeConversation()
+    }
+
+    private func pauseAndResumeConversation() async throws {
         try await wait(for: .working)
         let group = try XCTUnwrap({ controller.createGroup(with: [pane.id], name: "G"); return controller.desk.groups.first?.id }())
         controller.pause(groupID: group)
