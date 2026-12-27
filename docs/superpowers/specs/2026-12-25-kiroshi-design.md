@@ -255,7 +255,7 @@ Integração com o zsh, OSC 7501 dos agentes, bell das outras CLIs, botão "N es
 
 ### 6. Publicação
 
-Ícone, README em português com imagens, licença MIT, CI com build e testes no macOS e uma Release com o `.app`.
+Ícone, instalador `.dmg` para arrastar o app para Aplicativos, README em português com imagens, licença MIT, CI com build e testes no macOS e uma Release com o instalador.
 
 O README informa que o nome é uma referência a Cyberpunk 2077, sem ligação com a CD Projekt Red, e não usa arte nem logotipo do jogo. Também credita o Claude Code Manager como inspiração.
 

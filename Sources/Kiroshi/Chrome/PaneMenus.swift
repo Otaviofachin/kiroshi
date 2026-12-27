@@ -114,8 +114,10 @@ private func groupingItems(_ id: UUID, _ controller: DeskController) -> [NSMenuI
 
 func groupMenu(_ id: UUID, _ controller: DeskController) -> NSMenu {
     let menu = NSMenu()
-    menu.items = [
-        item("Novo terminal no grupo", submenu: newTerminalItems(controller, in: id)),
+    var processItems: [NSMenuItem] = []
+    if controller.canPause(groupID: id) { processItems.append(item("Pausar tudo") { controller.pause(groupID: id) }) }
+    if controller.canResume(groupID: id) { processItems.append(item("Retomar tudo") { controller.resumeAll(groupID: id) }) }
+    menu.items = [item("Novo terminal no grupo", submenu: newTerminalItems(controller, in: id))] + processItems + [
         .separator(),
         item("Renomear…") { controller.askToRenameGroup(id) },
         item("Desagrupar") { controller.ungroup(id) },

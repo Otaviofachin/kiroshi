@@ -38,11 +38,6 @@ public struct Pane: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-public enum ResumeAction: Codable, Equatable, Sendable {
-    case command(String)
-    case conversation(id: String?)
-}
-
 /// How to undo an in-place enlargement.
 public struct Expansion: Codable, Equatable, Sendable {
     public struct Move: Codable, Equatable, Sendable {
@@ -163,6 +158,11 @@ public struct Desk: Codable, Equatable, Sendable {
         guard let index = panes.firstIndex(where: { $0.id == paneID }) else { return }
         panes[index].folder = folder
         if panes[index].lastUsed == useCounter { lastFolder = folder }
+    }
+
+    public mutating func setResume(_ action: ResumeAction?, of paneID: UUID) {
+        guard let index = panes.firstIndex(where: { $0.id == paneID }) else { return }
+        panes[index].resume = action
     }
 
     public mutating func renamePane(_ paneID: UUID, to title: String) {

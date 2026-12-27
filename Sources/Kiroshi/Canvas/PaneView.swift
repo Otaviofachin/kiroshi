@@ -8,6 +8,7 @@ final class PaneView: NSView {
     private let content = ClippedView()
     private let header: PaneHeaderView
     private let card = PaneCardView()
+    private let resumeButton: ResumeButton
     private let handles: [ResizeHandleView]
 
     private var palette = Palette.light
@@ -15,6 +16,7 @@ final class PaneView: NSView {
     private var isFocused = false
     private var isSelected = false
     private var showsCard = false
+    private var resumeTitle: String?
     private var drag: (location: NSPoint, hasMoved: Bool)?
 
     init(session: PaneSession, controller: DeskController) {
@@ -23,13 +25,14 @@ final class PaneView: NSView {
         header = PaneHeaderView { [paneID = session.paneID] button in
             paneMenu(paneID, controller).popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
         }
+        resumeButton = ResumeButton { [paneID = session.paneID] in controller.resume(paneID) }
         handles = ResizeHandleView.allEdges.map { ResizeHandleView(edges: $0, paneID: session.paneID, controller: controller) }
         super.init(frame: CGRect(origin: .zero, size: PaneMetrics.defaultSize))
         wantsLayer = true
         layer?.shadowOffset = CGSize(width: 0, height: 5)
         layer?.shadowRadius = 9
         addSubview(content)
-        [session.surface.view, header, card].forEach(content.addSubview)
+        [session.surface.view, header, resumeButton, card].forEach(content.addSubview)
         handles.forEach(addSubview)
         addTrackingArea(NSTrackingArea(
             rect: .zero,
@@ -52,6 +55,8 @@ final class PaneView: NSView {
         self.isSelected = isSelected
         header.show(title: pane.title, folder: session.folderLabel, path: pane.folder)
         card.show(title: pane.title, folder: session.folderLabel)
+        resumeTitle = controller.resumeTitle(pane.id)
+        updateResumeButton()
         handles.forEach { $0.isHidden = isEnlarged }
         updateBorder()
     }
@@ -65,17 +70,22 @@ final class PaneView: NSView {
         card.isHidden = !asCard
         header.isHidden = asCard
         session.surface.view.isHidden = asCard
+        updateResumeButton()
         updateBorder()
         needsLayout = true
     }
 
+    private func updateResumeButton() {
+        resumeButton.show(showsCard ? nil : resumeTitle, in: bounds)
+    }
+
     /// Whether a click here goes to the program inside instead of to the window.
     func isContent(_ hit: NSView) -> Bool {
-        hit.isDescendant(of: session.surface.view)
+        hit.isDescendant(of: session.surface.view) || hit === resumeButton
     }
 
     func refreshLastLine() {
-        card.lastLine = session.surface.lastLine
+        card.lastLine = session.isPaused ? "Pausado" : session.surface.lastLine
     }
 
     func apply(_ palette: Palette) {
@@ -84,6 +94,7 @@ final class PaneView: NSView {
         layer?.shadowOpacity = palette.isDark ? 0.35 : 0.08
         header.apply(palette)
         card.apply(palette)
+        resumeButton.apply(palette)
         handles.forEach { $0.apply(palette) }
         session.surface.apply(palette)
         updateBorder()
@@ -109,6 +120,7 @@ final class PaneView: NSView {
             width: bounds.width, height: bounds.height - PaneMetrics.headerHeight
         )
         card.frame = bounds
+        resumeButton.place(in: bounds)
         handles.forEach { $0.place(in: bounds, scale: chromeScale) }
         layer?.shadowPath = CGPath(
             roundedRect: bounds, cornerWidth: PaneMetrics.cornerRadius, cornerHeight: PaneMetrics.cornerRadius, transform: nil

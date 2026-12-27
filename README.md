@@ -30,6 +30,8 @@ cd kiroshi
 | Agrupar | Botão direito no terminal, ou Shift + clique em vários |
 | Entrar ou sair de um grupo | Arraste o terminal para perto ou para longe dele |
 | Desfazer | ⌘Z, para posição, tamanho, nome e grupo |
+| Voltar ao que estava fazendo | Abra o app: a mesa volta igual, e um botão roda de novo o que estava rodando |
+| Liberar memória | Botão direito no grupo, **Pausar tudo**. **Retomar tudo** traz de volta |
 
 ## Situação
 
@@ -37,12 +39,16 @@ Em desenvolvimento, por etapas.
 
 - [x] Mesa com terminais reais, zoom e redimensionamento
 - [x] Grupos, atalhos e lista lateral
-- [ ] Reabrir a mesa como estava
+- [x] Reabrir a mesa como estava
 - [ ] Mostrar quem está trabalhando e quem espera você
 - [ ] Notificações do macOS
-- [ ] Versão pronta para baixar
+- [ ] App pronto para baixar e arrastar para Aplicativos, com ícone próprio
 
 O [documento do projeto](docs/superpowers/specs/2026-12-25-kiroshi-design.md) explica as decisões. O terminal é o [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm).
+
+## O que fica guardado
+
+A mesa fica em `~/Library/Application Support/Kiroshi/state.json`, que só o seu usuário lê: posições, nomes, pastas, atalhos e o último comando de cada terminal. O texto da tela nunca é salvo. Um comando digitado com espaço na frente também não, como no histórico do zsh. Nada sai do seu computador.
 
 ## Desenvolvimento
 

@@ -9,10 +9,12 @@ final class DeskWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
     private let controller: DeskController
     private let toolbar: DeskToolbar
     private let deskUndo: DeskUndoManager
+    private let quit: () -> Void
     private var appearanceObservation: NSKeyValueObservation?
 
-    init(controller: DeskController) {
+    init(controller: DeskController, quit: @escaping () -> Void = { NSApp.terminate(nil) }) {
         self.controller = controller
+        self.quit = quit
         toolbar = DeskToolbar(controller: controller)
         deskUndo = DeskUndoManager(controller: controller)
         super.init(window: Self.makeWindow())
@@ -98,6 +100,12 @@ final class DeskWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
     }
 
+    /// Quitting may still be given up on, so the window stays until then.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        quit()
+        return false
+    }
+
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
         deskUndo
     }
@@ -162,4 +170,19 @@ final class DeskWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
             return true
         }
     }
+}
+
+func confirmQuitting(running commands: [String]) -> Bool {
+    let alert = NSAlert()
+    alert.messageText = "Sair do Kiroshi?"
+    alert.informativeText = quitQuestion(running: commands)
+    alert.addButton(withTitle: "Encerrar e sair")
+    alert.addButton(withTitle: "Cancelar")
+    return alert.runModal() == .alertFirstButtonReturn
+}
+
+func quitQuestion(running commands: [String]) -> String {
+    let listed = commands.prefix(8).map { $0.count > 60 ? $0.prefix(59) + "…" : $0 }
+    let others = commands.count > listed.count ? ["e mais \(commands.count - listed.count)"] : []
+    return (["Estes comandos serão encerrados:", ""] + listed + others).joined(separator: "\n")
 }

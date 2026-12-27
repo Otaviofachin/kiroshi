@@ -40,6 +40,18 @@ final class ShellIntegrationTests: XCTestCase {
         XCTAssertTrue(shell.signals.contains(.commandStarted("sh -c 'exit 7' 'é 100%'")), "\(shell.signals)")
     }
 
+    /// The space is how the user asks for a command not to be saved.
+    func testALeadingSpaceIsReported() throws {
+        let home = try TestHome()
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run(" TOKEN=x true"), 0)
+        XCTAssertTrue(shell.signals.contains(.commandStarted(" TOKEN=x true")), "\(shell.signals)")
+        _ = shell.run("setopt hist_ignore_space hist_reduce_blanks")
+        XCTAssertEqual(shell.run("  TOKEN=y true"), 0)
+        XCTAssertTrue(shell.signals.contains { if case .commandStarted(let text) = $0 { text.hasPrefix(" ") && text.contains("TOKEN=y") } else { false } })
+    }
+
     func testReadyComesOnceAndAfterTheUserConfiguration() throws {
         let home = try TestHome(files: [".zshrc": "sleep 0.3"])
         let started = Date()

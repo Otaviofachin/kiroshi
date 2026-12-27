@@ -9,12 +9,13 @@ final class DeskWindowControllerTests: XCTestCase {
     private var controller: DeskController!
     private var windowController: DeskWindowController!
     private var window: NSWindow!
+    private var quitRequests = 0
 
     override func setUp() async throws {
         let launch = ShellLaunch(executable: "/bin/sh", execName: "sh", environment: [:], hasIntegration: false)
         controller = DeskController(desk: Desk(lastFolder: "/tmp"), launch: { _ in launch }, makeSurface: { FakeSurface() })
         controller.openPane()
-        windowController = DeskWindowController(controller: controller)
+        windowController = DeskWindowController(controller: controller) { [unowned self] in quitRequests += 1 }
         window = try XCTUnwrap(windowController.window)
         window.alphaValue = 0
         window.orderBack(nil)
@@ -25,6 +26,25 @@ final class DeskWindowControllerTests: XCTestCase {
         window = nil
         windowController = nil
         controller = nil
+    }
+
+    /// Otherwise the window would be gone by the time the user gives up on quitting.
+    func testClosingTheWindowAsksToQuitAndKeepsIt() {
+        window.performClose(nil)
+        XCTAssertEqual(quitRequests, 1)
+        XCTAssertTrue(window.isVisible)
+    }
+
+    func testTheQuestionListsWhatIsRunning() {
+        XCTAssertEqual(quitQuestion(running: ["Front: npm run dev", "Back: make"]), """
+            Estes comandos serão encerrados:
+
+            Front: npm run dev
+            Back: make
+            """)
+        let many = quitQuestion(running: (1...12).map { "T\($0): " + String(repeating: "x", count: 200) })
+        XCTAssertTrue(many.hasSuffix("e mais 4"))
+        XCTAssertTrue(many.split(separator: "\n").allSatisfy { $0.count <= 60 })
     }
 
     func testUndoWorksWithTheFocusOutsideATerminal() throws {
