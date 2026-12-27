@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController?.window?.makeKeyAndOrderFront(nil)
         controller.focusLastUsed()
         NSApp.activate()
+        controller.isAppActive = NSApp.isActive
         if opening.isFirst { addShortcutsForInstalledTools(to: controller) }
     }
 
@@ -41,6 +42,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             controller.addShortcuts(forTools: await installedTools(["claude", "codex"], launch: shell))
         }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        controller?.isAppActive = true
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        controller?.isAppActive = false
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

@@ -53,8 +53,8 @@ final class PaneView: NSView {
     func show(_ pane: Pane, isFocused: Bool, isSelected: Bool, isEnlarged: Bool) {
         self.isFocused = isFocused
         self.isSelected = isSelected
-        header.show(title: pane.title, folder: session.folderLabel, path: pane.folder)
-        card.show(title: pane.title, folder: session.folderLabel)
+        header.show(title: pane.title, folder: session.folderLabel, path: pane.folder, status: session.status)
+        card.show(title: pane.title, folder: session.folderLabel, status: session.status)
         resumeTitle = controller.resumeTitle(pane.id)
         updateResumeButton()
         handles.forEach { $0.isHidden = isEnlarged }
@@ -85,7 +85,7 @@ final class PaneView: NSView {
     }
 
     func refreshLastLine() {
-        card.lastLine = session.isPaused ? "Pausado" : session.surface.lastLine
+        card.lastLine = session.surface.lastLine
     }
 
     func apply(_ palette: Palette) {
@@ -101,8 +101,17 @@ final class PaneView: NSView {
     }
 
     private func updateBorder() {
-        content.layer?.borderWidth = chromeScale * (isSelected ? 2.5 : isFocused ? 1.5 : 1)
-        content.layer?.borderColor = (isSelected ? palette.ink : isFocused ? palette.secondary : palette.line).cgColor
+        let (width, color): (CGFloat, NSColor) = if isSelected {
+            (2.5, palette.ink)
+        } else if session.status.needsYou {
+            (2, palette.accent)
+        } else if isFocused {
+            (1.5, palette.secondary)
+        } else {
+            (1, palette.line)
+        }
+        content.layer?.borderWidth = chromeScale * width
+        content.layer?.borderColor = color.cgColor
     }
 
     override func setFrameSize(_ newSize: NSSize) {

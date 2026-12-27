@@ -46,7 +46,7 @@ final class DeskWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
     /// The list of terminals beside the desk.
     private static func makeContent(_ controller: DeskController) -> NSViewController {
         let sidebar = NSSplitViewItem(sidebarWithViewController: NSHostingController(rootView: SidebarView(controller: controller)))
-        sidebar.minimumThickness = 180
+        sidebar.minimumThickness = 220
         sidebar.maximumThickness = 360
         let deskController = NSViewController()
         deskController.view = DeskView(controller: controller)
@@ -87,7 +87,7 @@ final class DeskWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
 
     private func showTheme() {
         window?.backgroundColor = palette.panel
-        toolbar.show(isDark: palette.isDark)
+        toolbar.show(palette)
     }
 
     private func confirmClosing(_ pane: Pane) async -> Bool {
@@ -132,6 +132,10 @@ final class DeskWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         controller.showAll()
     }
 
+    @objc func goToNextWaiting(_ sender: NSObject?) {
+        controller.goToNextWaiting()
+    }
+
     @objc func zoomIn(_ sender: NSObject?) {
         controller.zoom(by: Self.zoomStep, around: viewCenter)
     }
@@ -160,6 +164,8 @@ final class DeskWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
             return !controller.desk.closedPanes.isEmpty
         case #selector(showAll(_:)):
             return !controller.desk.panes.isEmpty
+        case #selector(goToNextWaiting(_:)):
+            return waitingCount(controller.statuses) > 0
         case #selector(toggleTheme(_:)):
             item.title = palette.isDark ? "Tema claro" : "Tema escuro"
             return true

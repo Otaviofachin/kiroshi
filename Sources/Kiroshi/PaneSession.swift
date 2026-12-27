@@ -13,10 +13,9 @@ final class PaneSession {
     let surface: TerminalSurface
     /// Short name of the current folder, shown beside the title.
     private(set) var folderLabel = ""
-    /// The shell is gone, but the terminal stays on the desk.
-    private(set) var isPaused = false
-    /// As typed, from the moment it is asked for until it ends.
-    private(set) var runningCommand: String?
+    private(set) var activity = PaneActivity()
+    /// Whether the shell says what it runs. Otherwise the system is asked.
+    @ObservationIgnored private(set) var hasIntegration = true
     @ObservationIgnored private(set) var startedAt = Date.distantPast
     @ObservationIgnored private var isReady = false
     @ObservationIgnored private var pendingCommand: String?
@@ -29,13 +28,19 @@ final class PaneSession {
         self.patience = patience
     }
 
+    var status: PaneStatus { activity.status }
+    /// The shell is gone, but the terminal stays on the desk.
+    var isPaused: Bool { status == .paused }
+    var runningCommand: String? { activity.runningCommand }
+
     var isBusy: Bool { !isPaused && surface.process?.isBusy == true }
 
     /// - Parameter command: typed as soon as the shell is ready.
     func start(_ launch: ShellLaunch, folder: String, running command: String? = nil, at date: Date) {
         startedAt = date
+        hasIntegration = launch.hasIntegration
         pendingCommand = command
-        runningCommand = command
+        if let command { note(.commandRequested(command), at: date) }
         showFolder(folder)
         surface.start(launch, folder: folder)
         guard launch.hasIntegration else { return becomeReady() }
@@ -54,18 +59,16 @@ final class PaneSession {
         surface.send(command + "\r")
     }
 
-    func run(_ command: String) {
-        runningCommand = command
+    func run(_ command: String, at date: Date) {
+        note(.commandRequested(command), at: date)
         guard isReady else { return pendingCommand = command }
         surface.send(Self.eraseLine + command + "\r")
     }
 
-    func commandStarted(_ command: String) {
-        runningCommand = command
-    }
-
-    func commandFinished() {
-        runningCommand = nil
+    func note(_ event: PaneEvent, at date: Date) {
+        var changed = activity
+        changed.handle(event, at: date)
+        if changed != activity { activity = changed }
     }
 
     func showFolder(_ folder: String) {
@@ -76,18 +79,12 @@ final class PaneSession {
         )
     }
 
-    /// The shell ended by itself.
-    func markPaused() {
-        isPaused = true
-        pendingCommand = nil
-        runningCommand = nil
-    }
-
     /// Nothing that happens from here on is reported. Returns the shell that still has to end.
     func stop() -> ShellProcess? {
         guard !isPaused else { return nil }
         surface.onEvent = nil
-        markPaused()
+        pendingCommand = nil
+        note(.paused, at: startedAt)
         return surface.process
     }
 }

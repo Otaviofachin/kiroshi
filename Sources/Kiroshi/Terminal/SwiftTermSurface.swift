@@ -115,7 +115,11 @@ final class SwiftTermSurface: TerminalSurface {
         let hosts = localHostNames()
         observation = terminal.observeOscEvents(codes: [7, 9, 133, 777]) { [weak self] event in
             guard let signal = terminalSignal(code: event.code, payload: event.payload, localHosts: hosts) else { return }
-            DispatchQueue.main.async { self?.onEvent?(.signal(signal)) }
+            DispatchQueue.main.async {
+                self?.onEvent?(.signal(signal))
+                // A program that was killed leaves its last report behind.
+                if case .commandFinished = signal { self?.terminal.clearProgramStatus() }
+            }
         }
     }
 

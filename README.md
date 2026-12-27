@@ -40,7 +40,7 @@ Em desenvolvimento, por etapas.
 - [x] Mesa com terminais reais, zoom e redimensionamento
 - [x] Grupos, atalhos e lista lateral
 - [x] Reabrir a mesa como estava
-- [ ] Mostrar quem está trabalhando e quem espera você
+- [x] Mostrar quem está trabalhando e quem espera você
 - [ ] Notificações do macOS
 - [ ] App pronto para baixar e arrastar para Aplicativos, com ícone próprio
 

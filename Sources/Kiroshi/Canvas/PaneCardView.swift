@@ -1,8 +1,10 @@
 import AppKit
+import KiroshiCore
 
 /// Summary of a terminal, shown when it is too far away to be read.
 final class PaneCardView: NSView {
     private let title = NSTextField(labelWithString: "")
+    private let status = StatusLabel()
     private let folder = NSTextField(labelWithString: "")
     private let output = NSTextField(labelWithString: "")
 
@@ -23,10 +25,8 @@ final class PaneCardView: NSView {
     init() {
         super.init(frame: .zero)
         isHidden = true
-        [title, folder, output].forEach {
-            $0.lineBreakMode = .byTruncatingTail
-            addSubview($0)
-        }
+        [title, folder, output].forEach { $0.lineBreakMode = .byTruncatingTail }
+        lines.forEach(addSubview)
         updateFonts()
     }
 
@@ -35,25 +35,30 @@ final class PaneCardView: NSView {
         nil
     }
 
+    private var lines: [NSView] { [title, status, folder, output] }
+
     override var isFlipped: Bool { true }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
     }
 
-    func show(title: String, folder: String) {
+    func show(title: String, folder: String, status: PaneStatus) {
+        if self.status.show(status) { needsLayout = true }
         self.title.stringValue = title
         self.folder.stringValue = folder
     }
 
     func apply(_ palette: Palette) {
         title.textColor = palette.ink
+        status.apply(palette)
         folder.textColor = palette.secondary
         output.textColor = palette.secondary
     }
 
     private func updateFonts() {
         title.font = .systemFont(ofSize: 14 * scale, weight: .semibold)
+        status.scale = scale
         folder.font = .systemFont(ofSize: 13 * scale)
         output.font = .monospacedSystemFont(ofSize: 13 * scale, weight: .regular)
     }
@@ -61,10 +66,10 @@ final class PaneCardView: NSView {
     override func layout() {
         super.layout()
         var top = 10 * scale
-        for label in [title, folder, output] {
-            let height = label.intrinsicContentSize.height
-            label.frame = CGRect(x: 12 * scale, y: top, width: max(0, bounds.width - 24 * scale), height: height)
-            label.isHidden = top + height > bounds.height
+        for line in lines {
+            let height = line.intrinsicContentSize.height
+            line.frame = CGRect(x: 12 * scale, y: top, width: max(0, bounds.width - 24 * scale), height: height)
+            line.isHidden = top + height > bounds.height
             top += height + 3 * scale
         }
     }

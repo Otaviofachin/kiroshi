@@ -25,6 +25,7 @@ func makeMainMenu() -> NSMenu {
         NSMenuItem("Selecionar Tudo", #selector(NSText.selectAll(_:)), "a"),
     ])
     menu.addSubmenu("Visualizar", [
+        NSMenuItem("Ir ao Próximo Esperando", #selector(DeskWindowController.goToNextWaiting(_:)), "a", [.command, .shift]),
         NSMenuItem("Ver Tudo", #selector(DeskWindowController.showAll(_:)), "0"),
         NSMenuItem("Aumentar Zoom", #selector(DeskWindowController.zoomIn(_:)), "+"),
         NSMenuItem("Diminuir Zoom", #selector(DeskWindowController.zoomOut(_:)), "-"),

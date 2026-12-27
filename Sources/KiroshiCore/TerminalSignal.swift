@@ -15,6 +15,7 @@ public func terminalSignal(code: Int, payload: [UInt8], localHosts: Set<String>)
     switch code {
     case 7: return folderSignal(text, localHosts: localHosts)
     case 133: return commandSignal(text)
+    case 9, 777: return isNotice(text, code: code) ? .attention : nil
     default: return nil
     }
 }
@@ -45,4 +46,12 @@ private func commandSignal(_ text: String) -> TerminalSignal? {
     default:
         return nil
     }
+}
+
+/// OSC 9 also carries progress bars and other `number;value` reports, and OSC 777 the inner messages of Warp's plugin.
+private func isNotice(_ text: String, code: Int) -> Bool {
+    let fields = text.split(separator: ";", omittingEmptySubsequences: false)
+    if code == 777 { return fields.count > 1 && fields[0] == "notify" && !fields[1].hasPrefix("warp://") }
+    let isReport = fields.count > 1 && Int(fields[0]) != nil
+    return !text.isEmpty && !isReport
 }

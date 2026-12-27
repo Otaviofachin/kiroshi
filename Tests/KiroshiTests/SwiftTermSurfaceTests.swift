@@ -50,6 +50,14 @@ final class SwiftTermSurfaceTests: XCTestCase {
         withExtendedLifetime(surface) {}
     }
 
+    /// A program that is killed has no time to take its report back.
+    func testAReportEndsWithItsCommand() async throws {
+        let surface = try start(printing: #"\033]133;C\a\033]7501;state=working\a' ; sleep 0.1; printf '\033]133;D;137\a"#)
+        try await wait { self.events.last == .agent(nil) }
+        XCTAssertEqual(events, [.signal(.commandStarted("")), .agent(.working), .signal(.commandFinished(exitCode: 137)), .agent(nil)])
+        withExtendedLifetime(surface) {}
+    }
+
     func testTheMostUrgentReportWins() {
         XCTAssertEqual(mostUrgent([.working, .permission, .done]), .permission)
         XCTAssertEqual(mostUrgent([.idle, .working]), .working)

@@ -33,6 +33,7 @@ struct SidebarView: View {
             SidebarRow(
                 title: pane.title,
                 folder: controller.sessions[pane.id]?.folderLabel ?? "",
+                status: controller.sessions[pane.id]?.status ?? .idle,
                 isFocused: controller.focusedPaneID == pane.id,
                 palette: palette
             ) { controller.focus(pane.id) }
@@ -43,22 +44,41 @@ struct SidebarView: View {
 private struct SidebarRow: View {
     let title: String
     let folder: String
+    let status: PaneStatus
     let isFocused: Bool
     let palette: Palette
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 6) {
-                Text(title).foregroundStyle(Color(nsColor: palette.ink)).layoutPriority(1)
-                Text(folder).foregroundStyle(Color(nsColor: palette.secondary)).truncationMode(.middle)
-                Spacer(minLength: 0)
+            // Between the status and the folder, the status stays.
+            ViewThatFits(in: .horizontal) {
+                line(showsFolder: true)
+                line(showsFolder: status == .idle)
             }
+            .fontWeight(status.needsYou ? .medium : nil)
             .lineLimit(1)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .listRowBackground(isFocused ? RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: palette.group)).padding(.horizontal, 10) : nil)
         .accessibilityAddTraits(isFocused ? .isSelected : [])
+    }
+
+    private func line(showsFolder: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text(title).foregroundStyle(statusColor(otherwise: palette.ink)).layoutPriority(1)
+            if showsFolder {
+                Text(folder).foregroundStyle(Color(nsColor: palette.secondary)).truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+            if status != .idle {
+                Text(status.label).font(.callout).foregroundStyle(statusColor(otherwise: palette.secondary)).layoutPriority(2)
+            }
+        }
+    }
+
+    private func statusColor(otherwise color: NSColor) -> Color {
+        Color(nsColor: status.needsYou ? palette.accent : color)
     }
 }

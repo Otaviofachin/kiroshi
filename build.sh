@@ -12,8 +12,8 @@ VERSION="0.1.0"
 MINIMUM_MACOS="14.0"
 
 release_binary_path() {
-    swift build --package-path "$PACKAGE_DIR" -c release --product "$EXECUTABLE_NAME" "$@" >&2
-    echo "$(swift build --package-path "$PACKAGE_DIR" -c release "$@" --show-bin-path)/$EXECUTABLE_NAME"
+    swift build --package-path "$PACKAGE_DIR" -c release --product "$EXECUTABLE_NAME" "$@" >&2 &&
+        echo "$(swift build --package-path "$PACKAGE_DIR" -c release "$@" --show-bin-path)/$EXECUTABLE_NAME"
 }
 
 write_info_plist() {
@@ -44,7 +44,8 @@ if [[ "${1:-}" == "--universal" ]]; then
     x86_64_binary="$(release_binary_path --arch x86_64)"
     lipo -create "$arm64_binary" "$x86_64_binary" -output "$APP_DIR/Contents/MacOS/$EXECUTABLE_NAME"
 else
-    cp "$(release_binary_path)" "$APP_DIR/Contents/MacOS/$EXECUTABLE_NAME"
+    binary="$(release_binary_path)"
+    cp "$binary" "$APP_DIR/Contents/MacOS/$EXECUTABLE_NAME"
 fi
 
 write_info_plist

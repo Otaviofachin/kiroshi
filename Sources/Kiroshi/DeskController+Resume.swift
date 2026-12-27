@@ -38,7 +38,7 @@ extension DeskController {
 
     /// Ends the shells and keeps the terminals, each with a button to come back.
     func pause(groupID: UUID) {
-        let shells = desk.panes(in: groupID).compactMap { sessions[$0.id]?.stop() }
+        let shells = desk.panes(in: groupID).compactMap { sessions[$0.id] }.compactMap(stop)
         Task { await endShells(shells) }
     }
 
@@ -61,7 +61,7 @@ extension DeskController {
         if session.isPaused {
             startSession(pane, running: command)
         } else if let command {
-            session.run(command)
+            run(command, in: session)
         }
     }
 
