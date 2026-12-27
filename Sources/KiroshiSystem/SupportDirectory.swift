@@ -17,6 +17,7 @@ public struct SupportDirectory: Sendable {
     public var claudeSettings: URL { root.appending(path: "claude-settings.json") }
     public var conversations: URL { root.appending(path: "conversations") }
     public var state: URL { root.appending(path: "state.json") }
+    public var lock: URL { root.appending(path: "desk.lock") }
 
     func conversationFile(for paneID: UUID) -> URL {
         conversations.appending(path: "\(paneID.uuidString).json")

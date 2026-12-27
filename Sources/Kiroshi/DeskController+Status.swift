@@ -11,7 +11,7 @@ extension DeskController {
     }
 
     /// Ends what the terminal reports and returns the shell that still has to end.
-    func stop(_ session: PaneSession) -> ShellProcess? {
+    func stop(_ session: PaneSession) -> EndingShell? {
         reportingChange(of: session) { session.stop() }
     }
 

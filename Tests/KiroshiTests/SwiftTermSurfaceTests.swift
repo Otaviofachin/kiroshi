@@ -175,7 +175,7 @@ final class SwiftTermSurfaceTests: XCTestCase {
         surface.terminal.keyDown(with: undo)
         surface.terminal.keyDown(with: enter)
         try await wait { surface.contents.contains("feito-42\n") }
-        await surface.process?.end(gracePeriod: .seconds(1))
+        await surface.process?.ending.end(gracePeriod: .seconds(1))
     }
 
     private func drawnScale(_ surface: SwiftTermSurface) throws -> CGFloat {

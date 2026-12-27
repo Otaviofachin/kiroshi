@@ -90,7 +90,7 @@ final class ShellProcessTests: XCTestCase {
         shell.type("sleep 61.37")
         XCTAssertTrue(shell.wait { shell.process.isBusy })
         let started = Date()
-        await shell.process.end(gracePeriod: .seconds(3))
+        await shell.process.ending.end(gracePeriod: .seconds(3))
         XCTAssertLessThan(Date().timeIntervalSince(started), 1)
         XCTAssertEqual(try runningProcesses(matching: "sleep 61.37"), 0)
     }
@@ -102,9 +102,28 @@ final class ShellProcessTests: XCTestCase {
         shell.type("sh -c 'trap \"\" HUP; sleep 62.41; true'")
         XCTAssertTrue(shell.wait { (try? runningProcesses(matching: "sleep 62.41")) ?? 0 > 0 })
         let started = Date()
-        await shell.process.end(gracePeriod: .milliseconds(300))
+        await shell.process.ending.end(gracePeriod: .milliseconds(300))
         XCTAssertLessThan(Date().timeIntervalSince(started), 1)
         XCTAssertEqual(try runningProcesses(matching: "sleep 62.41"), 0)
+    }
+
+    /// The system gives the descriptor number of a closed terminal to the next one opened.
+    func testEndNeverReachesTheTerminalThatTookTheNumber() async throws {
+        let home = try TestHome()
+        let closing = TestShell(home.launch(), folder: home.url.path), opened = TestShell(home.launch(), folder: home.url.path)
+        for (shell, command) in [(closing, "sleep 63.17"), (opened, "sleep 64.29")] {
+            XCTAssertTrue(shell.waitUntilReady())
+            shell.type(command)
+            XCTAssertTrue(shell.wait { shell.process.isBusy })
+        }
+        let number = dup(closing.descriptor)
+        defer { close(number) }
+        let ending = closing.process(on: number).ending
+        XCTAssertEqual(dup2(opened.descriptor, number), number)
+
+        await ending.end(gracePeriod: .seconds(3))
+        XCTAssertEqual(try runningProcesses(matching: "sleep 63.17"), 0)
+        XCTAssertEqual(try runningProcesses(matching: "sleep 64.29"), 1)
     }
 
     private func runningProcesses(matching pattern: String) throws -> Int {
