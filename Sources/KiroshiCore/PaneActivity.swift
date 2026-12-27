@@ -89,7 +89,7 @@ public struct PaneActivity: Equatable, Sendable {
 
     public mutating func handle(_ event: PaneEvent, at date: Date) {
         switch event {
-        case .signal(.commandStarted(let text)): start(text, at: date, isFromApp: isStartingRequestedCommand)
+        case .signal(.commandStarted(let text, _)): start(text, at: date, isFromApp: isStartingRequestedCommand)
         case .signal(.commandFinished(let exitCode)): finish(exitCode, at: date)
         case .signal(.attention), .bell: callUser()
         case .signal(.folder), .signal(.ready): break

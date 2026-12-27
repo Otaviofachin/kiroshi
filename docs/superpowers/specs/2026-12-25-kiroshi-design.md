@@ -101,7 +101,7 @@ O botão "N esperando você" leva ao próximo da fila.
 
 - Voltam grupos, posições, tamanhos, nomes, pastas, zoom e tema.
 - Cada terminal abre um shell na pasta onde estava. **Nenhum comando roda sozinho.**
-- Onde havia comando rodando, aparece o botão "Rodar `npm run dev`". Um `cd pasta &&` no começo do comando não entra no botão, porque o terminal já abre na pasta certa. Comando digitado com espaço na frente não é salvo, como no histórico do zsh. No Claude Code, "Retomar conversa".
+- Onde havia comando rodando, aparece o botão "Rodar `npm run dev`". Um `cd pasta` no começo do comando, seguido de `&&` ou `;`, não entra no botão, porque o terminal já abre na pasta certa. Um comando entre parênteses volta inteiro, porque o `cd` de dentro não muda a pasta do terminal. Comando digitado com espaço na frente não é salvo, como no histórico do zsh. No Claude Code, "Retomar conversa".
 - O texto que estava na tela não é salvo, porque pode conter senhas e tokens.
 - "Retomar tudo" no grupo aciona os botões daquele grupo.
 - Pausar usa o mesmo mecanismo: encerra os processos e deixa o botão.
@@ -151,8 +151,8 @@ O SwiftTerm fica atrás de um protocolo próprio (`TerminalSurface`), usado em u
 
 **Shell.** Cada terminal roda o shell de login do usuário. No zsh, o app aponta `ZDOTDIR` para um arquivo seu, que carrega a configuração normal do usuário e acrescenta três coisas:
 
-1. Aviso da pasta atual sempre que ela muda (OSC 7).
-2. Aviso de início e fim de comando, com código de saída (OSC 133).
+1. Aviso da pasta atual sempre que ela muda (OSC 7), menos dentro de `( )` e `$( )`, onde a pasta do terminal continua a mesma. Vai direto ao terminal, para não cair no arquivo de um comando com a saída redirecionada.
+2. Aviso de início e fim de comando, com código de saída (OSC 133). Se o comando usa um alias que cita `claude`, vai junto a versão expandida, que só serve para reconhecer a conversa e nunca é salva.
 3. Uma função `claude` que chama o `claude` de verdade com `--settings <arquivo do app>`. Ela não é criada se o usuário já tiver uma função com esse nome, e não interfere se ele passar o próprio `--settings`.
 
 Cada aviso leva uma senha sorteada para aquele terminal, que só o shell conhece. Sem ela, um texto na tela ou um servidor acessado por `ssh` poderia se passar pelo shell e trocar o comando que o botão oferece para rodar.
@@ -171,7 +171,7 @@ Nenhum arquivo do usuário é alterado. Em outros shells o terminal funciona, ma
 
 O app só observa e nunca decide uma permissão. Os botões "Permitir" e "Negar" do protótipo representam a pergunta que o próprio Claude Code mostra no terminal.
 
-**Retomar conversa.** O arquivo passado em `--settings` tem um único hook, `SessionStart`, que grava o id da conversa em um arquivo do Kiroshi. Ele dispara ao abrir, retomar e limpar a conversa, então o id está sempre atual. O botão roda `claude --resume <id>`; sem id conhecido, roda `claude --continue`. Os hooks do próprio usuário continuam valendo.
+**Retomar conversa.** O arquivo passado em `--settings` tem um único hook, `SessionStart`, que grava o id da conversa em um arquivo do Kiroshi. Ele dispara ao abrir, retomar e limpar a conversa, então o id está sempre atual. O botão roda `claude --resume <id>`; sem id conhecido, roda `claude --continue`. As opções digitadas não são repetidas: o Claude Code já restaura o modelo da conversa, mas não opções como `--mcp-config`, `--add-dir` e `--dangerously-skip-permissions`. Os hooks do próprio usuário continuam valendo.
 
 **Outras CLIs.** Sinal sonoro do terminal (bell) ou notificação por sequência de escape (OSC 9 e 777) viram "Esperando você" quando o terminal não está em foco. São ignorados em terminais que já usam o OSC 7501. Também são ignorados os avisos internos do plugin do Warp (`warp://`) e as barras de progresso (OSC 9;4), que não pedem atenção. "Pede permissão" só existe para ferramentas que avisem isso.
 

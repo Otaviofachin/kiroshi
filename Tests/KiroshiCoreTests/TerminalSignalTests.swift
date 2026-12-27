@@ -17,6 +17,12 @@ final class TerminalSignalTests: XCTestCase {
         XCTAssertEqual(signal(133, "D;130;kiroshi=t"), .commandFinished(exitCode: 130))
     }
 
+    func testCommandTypedThroughAnAlias() {
+        let started = signal(133, "C;kiroshi=t;cmdline_url=cc;expanded_url=claude%20--model%20opus")
+        XCTAssertEqual(started, .commandStarted("cc", expanded: "claude --model opus"))
+        XCTAssertEqual(signal(133, "C;kiroshi=t;cmdline_url=cc;expanded_url=%ZZ"), .commandStarted("cc"))
+    }
+
     /// Another machine, another tool or plain text on the screen.
     func testReportsWithoutTheTokenOfTheTerminalAreIgnored() {
         for proof in ["", ";kiroshi=", ";kiroshi=outro", ";aid=t"] {

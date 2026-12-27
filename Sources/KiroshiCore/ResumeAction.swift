@@ -25,17 +25,31 @@ public enum ResumeAction: Codable, Equatable, Sendable {
 private let reportedCommandLimit = 2000
 
 /// Nil when the command should not be saved: a leading space asks for that, as in the shell history.
-public func resumeAction(for typed: String) -> ResumeAction? {
+/// - Parameter expanded: the command without aliases. Only tells what it opens, and is never saved.
+public func resumeAction(for typed: String, expanded: String? = nil) -> ResumeAction? {
     guard let first = typed.unicodeScalars.first, first != " ", typed.unicodeScalars.count < reportedCommandLimit,
           !typed.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
     else { return nil }
     let command = droppingFolderChanges(typed).trimmingCharacters(in: .whitespaces)
     let words = SimpleCommand(startOf: command).words
-    guard let program = words.first, !["exit", "logout", "exec"].contains(program) else { return nil }
+    guard !command.isEmpty, !["exit", "logout", "exec"].contains(words.first) else { return nil }
+    let conversation = words.first == "claude"
+        ? conversation(openedBy: words)
+        : conversation(openedBy: words, standingFor: expanded)
+    return conversation ?? .command(command)
+}
+
+/// The options of an alias come first in the expansion, so only what was typed shows a subcommand after them.
+private func conversation(openedBy typed: [String], standingFor expanded: String?) -> ResumeAction? {
+    guard let expanded, expanded.unicodeScalars.count < reportedCommandLimit, opensConversation(Array(typed.dropFirst()))
+    else { return nil }
+    return conversation(openedBy: SimpleCommand(startOf: droppingFolderChanges(expanded)).words)
+}
+
+private func conversation(openedBy words: [String]) -> ResumeAction? {
     let options = Array(words.dropFirst())
-    return program == "claude" && opensConversation(options)
-        ? .conversation(id: resumedConversation(options))
-        : .command(command)
+    guard words.first == "claude", opensConversation(options) else { return nil }
+    return .conversation(id: resumedConversation(options))
 }
 
 /// The terminal already opens in the folder the command changed to.
@@ -68,7 +82,7 @@ private func resumedConversation(_ options: [String]) -> String? {
 /// The beginning of a command line, up to the first operator. Words keep their quotes.
 private struct SimpleCommand {
     private(set) var words: [String] = []
-    /// What runs after `&&`, if that is what comes next.
+    /// What runs after `&&` or `;`, if that is what comes next. The shell shows `;` as a new line when it expands aliases.
     private(set) var next: String?
 
     init(startOf line: String) {
@@ -76,7 +90,7 @@ private struct SimpleCommand {
         while position < line.endIndex {
             let character = line[position]
             let isPlain = quote == nil && !isEscaped
-            if isPlain, "&|;<>()".contains(character) { break }
+            if isPlain, "&|;<>()\n".contains(character) { break }
             if isPlain, character == " " {
                 if !word.isEmpty { words.append(word) }
                 word = ""
@@ -88,6 +102,8 @@ private struct SimpleCommand {
             position = line.index(after: position)
         }
         if !word.isEmpty { words.append(word) }
-        if line[position...].hasPrefix("&&") { next = line[position...].dropFirst(2).trimmingCharacters(in: .whitespaces) }
+        let rest = line[position...]
+        guard let separator = ["&&", ";", "\n"].first(where: rest.hasPrefix) else { return }
+        next = rest.dropFirst(separator.count).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
