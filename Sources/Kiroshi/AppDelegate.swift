@@ -6,20 +6,34 @@ import os
 private let logger = Logger(subsystem: "io.github.otaviofachin.kiroshi", category: "app")
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var controller: DeskController?
     private var windowController: DeskWindowController?
+    private var autosave: DeskAutosave?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let integration = prepareShellIntegration()
-        let controller = DeskController(
-            desk: Desk(lastFolder: NSHomeDirectory()),
-            launch: { shellLaunch(paneID: $0, environment: ProcessInfo.processInfo.environment, integration: integration) },
-            makeSurface: { SwiftTermSurface() }
-        )
+        let support = SupportDirectory.standard, store = StateStore(file: support.state)
+        let opening = Opening(store.load(now: .now), home: NSHomeDirectory())
+        let controller = makeController(opening.desk, support: support)
+        self.controller = controller
+        opening.notice.map { controller.notify($0) }
+        autosave = DeskAutosave(controller: controller) { try store.save($0) }
         NSApp.mainMenu = makeMainMenu()
         windowController = DeskWindowController(controller: controller)
         windowController?.window?.makeKeyAndOrderFront(nil)
+        controller.focusLastUsed()
         NSApp.activate()
-        addShortcutsForInstalledTools(to: controller)
+        if opening.isFirst { addShortcutsForInstalledTools(to: controller) }
+    }
+
+    private func makeController(_ desk: Desk, support: SupportDirectory) -> DeskController {
+        let integration = installIntegration(in: support) ? support : nil
+        return DeskController(
+            desk: desk,
+            launch: { shellLaunch(paneID: $0, environment: ProcessInfo.processInfo.environment, integration: integration) },
+            existingFolder: { nearestExistingFolder(to: $0, home: NSHomeDirectory()) },
+            conversation: { ConversationFile(support: support, paneID: $0) },
+            makeSurface: { SwiftTermSurface() }
+        )
     }
 
     private func addShortcutsForInstalledTools(to controller: DeskController) {
@@ -33,15 +47,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let controller else { return .terminateNow }
+        let running = controller.runningCommands
+        guard running.isEmpty || confirmQuitting(running: running) else { return .terminateCancel }
+        autosave?.finish()
+        Task {
+            await controller.endAll()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     /// Terminals still work without it, but nothing is reported.
-    private func prepareShellIntegration() -> SupportDirectory? {
-        let support = SupportDirectory.standard
+    private func installIntegration(in support: SupportDirectory) -> Bool {
         do {
             try installShellIntegration(in: support)
-            return support
+            return true
         } catch {
             logger.error("Não consegui instalar a integração do shell: \(error.localizedDescription, privacy: .public)")
-            return nil
+            return false
         }
     }
 }

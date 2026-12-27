@@ -143,7 +143,7 @@ final class DeskViewTests: XCTestCase {
         XCTAssertEqual(menuTitles(at: onScreen(600, 200)), [
             "Ampliar", "Criar grupo…", "Mover para Feature", "Renomear…", "Duplicar", "Fechar",
         ])
-        XCTAssertEqual(menuTitles(at: onScreen(100, 330)), ["Novo terminal no grupo", "Renomear…", "Desagrupar"])
+        XCTAssertEqual(menuTitles(at: onScreen(100, 330)), ["Novo terminal no grupo", "Pausar tudo", "Renomear…", "Desagrupar"])
         XCTAssertEqual(menuTitles(at: onScreen(600, 700)), ["Terminal", "Criar atalho…", "Reabrir o último fechado"])
     }
 
@@ -187,7 +187,66 @@ final class DeskViewTests: XCTestCase {
         NSApplication.shared.sendEvent(event)
     }
 
+    func testTheResumeButtonRunsTheCommandAndLeaves() async throws {
+        controller.desk.panes.forEach { controller.sessions[$0.id]?.surface.onEvent?(.signal(.commandStarted("npm run dev"))) }
+        controller.createGroup(with: ids, name: "Feature")
+        controller.pause(groupID: controller.desk.groups[0].id)
+        try await Task.sleep(for: .milliseconds(260))
+        XCTAssertEqual(menuTitles(at: onScreen(100, 330)), ["Novo terminal no grupo", "Retomar tudo", "Renomear…", "Desagrupar"])
+
+        let button = try XCTUnwrap(resumeButton(at: onScreen(220, 295)))
+        XCTAssertEqual(button.title, "Rodar npm run dev")
+        XCTAssertGreaterThan(button.frame.width, button.attributedTitle.size().width, "texto cortado")
+        button.performClick(nil)
+        try await settle()
+        XCTAssertNil(resumeButton(at: onScreen(220, 295)))
+        XCTAssertNotNil(resumeButton(at: onScreen(640, 295)))
+        XCTAssertEqual((controller.sessions[ids[0]]?.surface as? FakeSurface)?.sent, ["npm run dev\r"])
+        XCTAssertEqual(menuTitles(at: onScreen(100, 330)), [
+            "Novo terminal no grupo", "Pausar tudo", "Retomar tudo", "Renomear…", "Desagrupar",
+        ])
+    }
+
+    func testTheResumeButtonIsNotDrawnOverACard() async throws {
+        controller.createGroup(with: ids, name: "Feature")
+        controller.pause(groupID: controller.desk.groups[0].id)
+        try await Task.sleep(for: .milliseconds(260))
+        let button = try XCTUnwrap(resumeButton(at: onScreen(220, 295)))
+        controller.zoom(by: 0.5, around: .zero)
+        try await settle()
+        XCTAssertTrue(button.isHiddenOrHasHiddenAncestor)
+        controller.zoom(by: 2, around: .zero)
+        try await settle()
+        XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
+    }
+
+    func testALongCommandFitsInItsTerminal() async throws {
+        controller.sessions[ids[0]]?.surface.onEvent?(.signal(.commandStarted("npm run dev -- " + String(repeating: "longo ", count: 40))))
+        controller.createGroup(with: [ids[0]], name: "Feature")
+        controller.pause(groupID: controller.desk.groups[0].id)
+        try await Task.sleep(for: .milliseconds(260))
+        let button = try XCTUnwrap(resumeButton(at: onScreen(220, 295)))
+        XCTAssertLessThanOrEqual(button.frame.width, 400 - 28)
+        XCTAssertGreaterThanOrEqual(button.frame.minX, 14)
+    }
+
+    func testALongNoticeFitsInANarrowDesk() async throws {
+        window.setContentSize(NSSize(width: 440, height: 800))
+        controller.notify("Não consegui ler a mesa salva. Guardei o arquivo antigo em ~/Library/Application Support/Kiroshi/state-corrompido-2026-12-26-120000.json.")
+        try await settle()
+        window.contentView?.layoutSubtreeIfNeeded()
+        let notice = try XCTUnwrap(window.contentView?.subviews.compactMap { $0 as? NoticeView }.first)
+        XCTAssertGreaterThanOrEqual(notice.frame.minX, 10)
+        XCTAssertLessThanOrEqual(notice.frame.maxX, 430)
+        XCTAssertGreaterThan(notice.frame.height, 50)
+        XCTAssertLessThanOrEqual(notice.frame.maxY, 800)
+    }
+
     // MARK: Helpers
+
+    private func resumeButton(at point: CGPoint) -> ResumeButton? {
+        window.contentView?.superview?.hitTest(NSPoint(x: point.x, y: 800 - point.y)) as? ResumeButton
+    }
 
     private func settle() async throws {
         try await Task.sleep(for: .milliseconds(20))

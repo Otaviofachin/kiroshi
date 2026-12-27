@@ -2,10 +2,11 @@ import AppKit
 
 /// Says what just happened, with a way back, and leaves by itself.
 final class NoticeView: NSView {
-    private static let duration: TimeInterval = 5
+    private static let maximumTextWidth: CGFloat = 560
+    private static let margin: CGFloat = 20
 
     private let controller: DeskController
-    private let message = NSTextField(labelWithString: "")
+    private let message = NSTextField(wrappingLabelWithString: "")
     private let undoButton = NSButton(title: "Desfazer", target: nil, action: nil)
     private let content: NSStackView
     private var shownID: UUID?
@@ -19,6 +20,7 @@ final class NoticeView: NSView {
         layer?.cornerRadius = 10
         layer?.borderWidth = 1
         message.font = .systemFont(ofSize: 13)
+        message.isSelectable = false
         undoButton.isBordered = false
         undoButton.target = self
         undoButton.action = #selector(undo)
@@ -51,7 +53,7 @@ final class NoticeView: NSView {
         undoButton.isHidden = !notice.canUndo
         superview?.needsLayout = true
         announce(notice.text)
-        dismissal = .scheduledTimer(withTimeInterval: Self.duration, repeats: false) { [weak self] _ in
+        dismissal = .scheduledTimer(withTimeInterval: Self.readingTime(of: notice.text), repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.controller.dismissNotice() }
         }
     }
@@ -67,10 +69,17 @@ final class NoticeView: NSView {
 
     /// Centered at the bottom of the desk.
     func place(in area: CGRect) {
+        let undoWidth = undoButton.isHidden ? 0 : undoButton.fittingSize.width + content.spacing
+        let room = area.width - Self.margin * 2 - content.edgeInsets.left - content.edgeInsets.right - undoWidth
+        message.preferredMaxLayoutWidth = max(0, min(Self.maximumTextWidth, room))
         let size = content.fittingSize
-        let corner = CGPoint(x: ((area.width - size.width) / 2).rounded(), y: area.height - size.height - 20)
+        let corner = CGPoint(x: ((area.width - size.width) / 2).rounded(), y: area.height - size.height - Self.margin)
         frame = CGRect(origin: corner, size: size)
         content.frame = bounds
+    }
+
+    private static func readingTime(of text: String) -> TimeInterval {
+        max(5, Double(text.count) / 10)
     }
 
     private func announce(_ text: String) {

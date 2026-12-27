@@ -26,6 +26,9 @@ final class DeskController {
     @ObservationIgnored private var gestureStart: Desk?
     @ObservationIgnored private let launch: (UUID) -> ShellLaunch
     @ObservationIgnored private let now: () -> Date
+    /// Folder to open instead of one that is gone.
+    @ObservationIgnored private let existingFolder: (String) -> String
+    @ObservationIgnored let conversation: (UUID) -> ConversationFile?
     @ObservationIgnored private let makeSurface: () -> TerminalSurface
     /// Asked before closing a terminal with something running.
     @ObservationIgnored var confirmClosing: (Pane) async -> Bool = { _ in true }
@@ -38,13 +41,19 @@ final class DeskController {
         desk: Desk,
         launch: @escaping (UUID) -> ShellLaunch,
         now: @escaping () -> Date = Date.init,
+        existingFolder: @escaping (String) -> String = { $0 },
+        conversation: @escaping (UUID) -> ConversationFile? = { _ in nil },
         makeSurface: @escaping () -> TerminalSurface
     ) {
         self.desk = desk
         self.launch = launch
         self.now = now
+        self.existingFolder = existingFolder
+        self.conversation = conversation
         self.makeSurface = makeSurface
         desk.panes.forEach { startSession($0) }
+        let missing = zip(desk.panes, self.desk.panes).filter { $0.folder != $1.folder }.count
+        if missing > 1 { notify("\(missing) pastas não existem mais. Abri as mais próximas.") }
     }
 
     // MARK: What the window shows
@@ -98,13 +107,14 @@ final class DeskController {
     }
 
     func closePane(_ id: UUID) {
+        let reopenable = desk.closedPanes.map(\.id)
         desk.closePane(id)
+        reopenable.filter { id in !desk.closedPanes.contains { $0.id == id } }.forEach { conversation($0)?.remove() }
         selection.remove(id)
         if focusedPaneID == id { focusedPaneID = nil }
         if enlargedPaneID == id { enlargedPaneID = nil }
-        guard let session = sessions.removeValue(forKey: id) else { return }
-        session.surface.onEvent = nil
-        Task { await session.end() }
+        guard let shell = sessions.removeValue(forKey: id)?.stop() else { return }
+        Task { await endShells([shell]) }
     }
 
     func reopenLastClosed() {
@@ -349,32 +359,47 @@ final class DeskController {
 
     // MARK: Sessions
 
-    private func startSession(_ pane: Pane, running command: String? = nil) {
+    func startSession(_ pane: Pane, running command: String? = nil) {
         let session = PaneSession(paneID: pane.id, surface: makeSurface())
         sessions[pane.id] = session
         session.surface.onEvent = { [weak self] in self?.handle($0, from: pane.id) }
-        session.start(launch(pane.id), folder: pane.folder, running: command, at: now())
+        session.start(launch(pane.id), folder: folderToOpen(pane), running: command, at: now())
+    }
+
+    private func folderToOpen(_ pane: Pane) -> String {
+        let folder = existingFolder(pane.folder)
+        guard folder != pane.folder else { return folder }
+        desk.changeFolder(of: pane.id, to: folder)
+        let missing = (pane.folder as NSString).lastPathComponent
+        notify("A pasta \(missing) não existe mais. Abri em \((folder as NSString).abbreviatingWithTildeInPath).")
+        return folder
     }
 
     private func handle(_ event: SurfaceEvent, from id: UUID) {
+        guard let session = sessions[id] else { return }
         switch event {
         case .signal(.folder(let folder)):
             desk.changeFolder(of: id, to: folder)
-            sessions[id]?.showFolder(folder)
+            session.showFolder(folder)
         case .signal(.ready):
-            sessions[id]?.sendPendingCommand()
+            session.becomeReady()
+        case .signal(.commandStarted(let command)):
+            session.commandStarted(command)
+            desk.setResume(resumeAction(for: command), of: id)
+        case .signal(.commandFinished):
+            session.commandFinished()
+            desk.setResume(nil, of: id)
         case .exited:
-            handleExit(of: id)
-        case .signal, .agent, .bell, .interruptSent:
+            handleExit(of: session)
+        case .signal(.attention), .agent, .bell, .interruptSent:
             break
         }
     }
 
-    private func handleExit(of id: UUID) {
-        guard let session = sessions[id] else { return }
+    private func handleExit(of session: PaneSession) {
         switch shellExit(runningFor: now().timeIntervalSince(session.startedAt)) {
-        case .closePane: closePane(id)
-        case .keepPaused: session.pause()
+        case .closePane: closePane(session.paneID)
+        case .keepPaused: session.markPaused()
         }
     }
 }

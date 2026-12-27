@@ -74,6 +74,12 @@ if [[ -o interactive ]]; then
     add-zle-hook-widget line-init _kiroshi_ready
     if (( $+commands[claude] && ! $+functions[claude] )); then
       claude() {
+        # Aberto por outro Claude, que copia as funções do usuário: a conversa do terminal é a de fora.
+        if [[ -n $CLAUDECODE ]]; then
+          command claude "$@"
+          return
+        fi
+        command rm -f -- "$KIROSHI_CONVERSATION_FILE"
         if (( ${argv[(I)--settings(|=*)]} )); then
           command claude "$@"
         else
