@@ -1,4 +1,5 @@
 import AppKit
+import KiroshiCore
 
 final class PaneHeaderView: NSView {
     private static let padding: CGFloat = 14
@@ -6,6 +7,7 @@ final class PaneHeaderView: NSView {
 
     private let title = NSTextField(labelWithString: "")
     private let folder = NSTextField(labelWithString: "")
+    private let status = StatusLabel()
     private let menuButton = NSButton()
     private let showMenu: (NSView) -> Void
 
@@ -22,7 +24,7 @@ final class PaneHeaderView: NSView {
         title.lineBreakMode = .byTruncatingTail
         folder.font = .systemFont(ofSize: 14)
         folder.lineBreakMode = .byTruncatingMiddle
-        [title, folder, menuButton].forEach(addSubview)
+        [title, folder, status, menuButton].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -36,7 +38,8 @@ final class PaneHeaderView: NSView {
         true
     }
 
-    func show(title: String, folder: String, path: String) {
+    func show(title: String, folder: String, path: String, status: PaneStatus) {
+        if self.status.show(status) { needsLayout = true }
         guard self.title.stringValue != title || self.folder.stringValue != folder || toolTip != path else { return }
         self.title.stringValue = title
         self.folder.stringValue = folder
@@ -47,6 +50,7 @@ final class PaneHeaderView: NSView {
     func apply(_ palette: Palette) {
         title.textColor = palette.ink
         folder.textColor = palette.secondary
+        status.apply(palette)
         menuButton.contentTintColor = palette.secondary
     }
 
@@ -57,7 +61,12 @@ final class PaneHeaderView: NSView {
     override func layout() {
         super.layout()
         menuButton.frame = CGRect(x: bounds.width - bounds.height, y: 0, width: bounds.height, height: bounds.height)
-        let room = max(0, menuButton.frame.minX - Self.padding)
+        let statusSize = status.intrinsicContentSize
+        status.frame = CGRect(
+            x: menuButton.frame.minX - statusSize.width, y: ((bounds.height - statusSize.height) / 2).rounded(),
+            width: statusSize.width, height: statusSize.height
+        )
+        let room = max(0, status.frame.minX - Self.gap - Self.padding)
         let titleWidth = min(room, title.intrinsicContentSize.width)
         let folderWidth = min(max(0, room - titleWidth - Self.gap), folder.intrinsicContentSize.width)
         place(title, x: Self.padding, width: titleWidth)

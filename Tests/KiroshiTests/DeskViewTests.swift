@@ -187,6 +187,16 @@ final class DeskViewTests: XCTestCase {
         NSApplication.shared.sendEvent(event)
     }
 
+    func testEachTerminalSaysItsStatus() async throws {
+        controller.sessions[ids[0]]?.surface.onEvent?(.agent(.working))
+        controller.sessions[ids[1]]?.surface.onEvent?(.agent(.permission))
+        try await settle()
+        XCTAssertEqual(visibleStatuses(), ["Trabalhando", "Pede permissão"])
+        controller.zoom(by: 0.5, around: .zero)
+        try await settle()
+        XCTAssertEqual(visibleStatuses(), ["Trabalhando", "Pede permissão"])
+    }
+
     func testTheResumeButtonRunsTheCommandAndLeaves() async throws {
         controller.desk.panes.forEach { controller.sessions[$0.id]?.surface.onEvent?(.signal(.commandStarted("npm run dev"))) }
         controller.createGroup(with: ids, name: "Feature")
@@ -243,6 +253,14 @@ final class DeskViewTests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    private func visibleStatuses() -> [String] {
+        func labels(in view: NSView) -> [StatusLabel] {
+            (view as? StatusLabel).map { [$0] } ?? view.subviews.flatMap(labels)
+        }
+        let visible = window.contentView.map(labels)?.filter { !$0.isHiddenOrHasHiddenAncestor && !$0.frame.isEmpty } ?? []
+        return visible.sorted { $0.convert(CGPoint.zero, to: nil).x < $1.convert(CGPoint.zero, to: nil).x }.map(\.text)
+    }
 
     private func resumeButton(at point: CGPoint) -> ResumeButton? {
         window.contentView?.superview?.hitTest(NSPoint(x: point.x, y: 800 - point.y)) as? ResumeButton

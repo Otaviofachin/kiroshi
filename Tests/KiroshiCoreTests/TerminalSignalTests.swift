@@ -38,4 +38,21 @@ final class TerminalSignalTests: XCTestCase {
         XCTAssertNil(terminalSignal(code: 7, payload: [0xFF, 0xFE], localHosts: []))
         XCTAssertNil(signal(2, "titulo"))
     }
+
+    func testRealNoticesAreAttention() {
+        XCTAssertEqual(signal(9, "Pronto"), .attention)
+        XCTAssertEqual(signal(777, "notify;Build;Pronto"), .attention)
+        XCTAssertEqual(signal(9, "4 testes; 1 falhou"), .attention)
+    }
+
+    func testWarpPluginNoticeIsNotAttention() {
+        XCTAssertNil(signal(777, "notify;warp://cli-agent;{\"event\":\"stop\"}"))
+    }
+
+    func testProgressBarIsNotAttention() {
+        XCTAssertNil(signal(9, "4;1;50"))
+        XCTAssertNil(signal(9, "4;0"))
+        XCTAssertNil(signal(9, ""))
+        XCTAssertNil(signal(777, "precmd"))
+    }
 }

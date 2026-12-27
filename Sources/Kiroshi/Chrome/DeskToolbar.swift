@@ -4,13 +4,14 @@ import KiroshiCore
 /// The bar at the top of the window.
 final class DeskToolbar: NSObject, NSToolbarDelegate {
     private static let order: [NSToolbarItem.Identifier] = [
-        .toggleSidebar, .sidebarTrackingSeparator, .newTerminal, .flexibleSpace, .showAll, .zoomOut, .zoomLevel, .zoomIn, .theme,
+        .toggleSidebar, .sidebarTrackingSeparator, .newTerminal, .waiting, .flexibleSpace, .showAll, .zoomOut, .zoomLevel, .zoomIn, .theme,
     ]
 
     let toolbar = NSToolbar(identifier: "Mesa")
     private let controller: DeskController
     private let newTerminalFiller: MenuFiller
     private let zoomLevel = NSTextField(labelWithString: "100%")
+    private let waitingButton = WaitingButton(action: #selector(DeskWindowController.goToNextWaiting(_:)))
     private let themeItem = NSToolbarItem(itemIdentifier: .theme)
 
     init(controller: DeskController) {
@@ -27,11 +28,16 @@ final class DeskToolbar: NSObject, NSToolbarDelegate {
             guard let self else { return }
             zoomLevel.stringValue = "\(Int((self.controller.desk.camera.zoom * 100).rounded()))%"
         }
+        keepUpdated { [weak self] in
+            guard let self else { return }
+            waitingButton.show(count: waitingCount(self.controller.statuses))
+        }
     }
 
-    /// The button says what a click will do.
-    func show(isDark: Bool) {
-        themeItem.title = isDark ? "Tema claro" : "Tema escuro"
+    func show(_ palette: Palette) {
+        // The button says what a click will do.
+        themeItem.title = palette.isDark ? "Tema claro" : "Tema escuro"
+        waitingButton.apply(palette)
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -49,10 +55,11 @@ final class DeskToolbar: NSObject, NSToolbarDelegate {
     ) -> NSToolbarItem? {
         switch identifier {
         case .newTerminal: newTerminalItem()
+        case .waiting: item(.waiting, "Esperando você", view: waitingButton)
         case .showAll: button(.showAll, "Ver tudo", #selector(DeskWindowController.showAll(_:)), help: "Mostrar a mesa inteira (⌘0)")
         case .zoomOut: button(.zoomOut, symbol: "minus.magnifyingglass", "Diminuir zoom", #selector(DeskWindowController.zoomOut(_:)))
         case .zoomIn: button(.zoomIn, symbol: "plus.magnifyingglass", "Aumentar zoom", #selector(DeskWindowController.zoomIn(_:)))
-        case .zoomLevel: zoomLevelItem()
+        case .zoomLevel: item(.zoomLevel, "Zoom", view: zoomLevel)
         case .theme: configuredThemeItem()
         default: nil
         }
@@ -70,10 +77,10 @@ final class DeskToolbar: NSObject, NSToolbarDelegate {
         return item
     }
 
-    private func zoomLevelItem() -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: .zoomLevel)
-        item.view = zoomLevel
-        item.label = "Zoom"
+    private func item(_ identifier: NSToolbarItem.Identifier, _ label: String, view: NSView) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.view = view
+        item.label = label
         return item
     }
 
@@ -109,6 +116,7 @@ final class DeskToolbar: NSObject, NSToolbarDelegate {
 
 private extension NSToolbarItem.Identifier {
     static let newTerminal = Self("newTerminal")
+    static let waiting = Self("waiting")
     static let showAll = Self("showAll")
     static let zoomOut = Self("zoomOut")
     static let zoomLevel = Self("zoomLevel")

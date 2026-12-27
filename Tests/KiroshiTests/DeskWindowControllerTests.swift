@@ -47,6 +47,21 @@ final class DeskWindowControllerTests: XCTestCase {
         XCTAssertTrue(many.split(separator: "\n").allSatisfy { $0.count <= 60 })
     }
 
+    func testTheBarCountsWhoIsWaiting() async throws {
+        let button = try XCTUnwrap(window.toolbar?.items.compactMap { $0.view as? WaitingButton }.first)
+        XCTAssertEqual(button.title, "Nada esperando")
+        XCTAssertFalse(button.isEnabled)
+        controller.clearFocus()
+        controller.sessions.values.first?.surface.onEvent?(.bell)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(button.title, "1 esperando você")
+        XCTAssertTrue(button.isEnabled)
+        button.performClick(nil)
+        XCTAssertEqual(controller.focusedPaneID, controller.desk.panes[0].id)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(button.title, "Nada esperando")
+    }
+
     func testUndoWorksWithTheFocusOutsideATerminal() throws {
         let undo = NSMenuItem("Desfazer", Selector(("undo:")))
         window.makeFirstResponder(nil)

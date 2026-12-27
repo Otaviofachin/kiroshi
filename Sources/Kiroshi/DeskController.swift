@@ -8,10 +8,19 @@ import Observation
 final class DeskController {
     private static let enlargedMargin: CGFloat = 14
 
-    private(set) var desk: Desk
-    private(set) var focusedPaneID: UUID?
+    private(set) var desk: Desk {
+        didSet { updateOpenPane() }
+    }
+    private(set) var focusedPaneID: UUID? {
+        didSet { updateOpenPane() }
+    }
     /// Fills the whole window without changing the desk.
-    private(set) var enlargedPaneID: UUID?
+    private(set) var enlargedPaneID: UUID? {
+        didSet { updateOpenPane() }
+    }
+    var isAppActive = true {
+        didSet { updateOpenPane() }
+    }
     private(set) var sessions: [UUID: PaneSession] = [:]
     /// Terminals picked with shift to be grouped together.
     private(set) var selection: Set<UUID> = []
@@ -21,15 +30,20 @@ final class DeskController {
     private(set) var glideCount = 0
     var viewport = CGSize(width: 1200, height: 800)
 
+    /// The one the user is looking at.
+    @ObservationIgnored var openPaneID: UUID?
+    @ObservationIgnored var processCheck: Timer?
     @ObservationIgnored private var history = LayoutHistory()
     @ObservationIgnored private var hasTypedSinceLastStep = false
     @ObservationIgnored private var gestureStart: Desk?
     @ObservationIgnored private let launch: (UUID) -> ShellLaunch
-    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored let now: () -> Date
     /// Folder to open instead of one that is gone.
     @ObservationIgnored private let existingFolder: (String) -> String
     @ObservationIgnored let conversation: (UUID) -> ConversationFile?
     @ObservationIgnored private let makeSurface: () -> TerminalSurface
+    /// The terminal, its earlier status and the new one.
+    @ObservationIgnored var onStatusChange: ((UUID, PaneStatus, PaneStatus) -> Void)?
     /// Asked before closing a terminal with something running.
     @ObservationIgnored var confirmClosing: (Pane) async -> Bool = { _ in true }
     /// Asks the user for a name. Nil when they give up.
@@ -54,6 +68,10 @@ final class DeskController {
         desk.panes.forEach { startSession($0) }
         let missing = zip(desk.panes, self.desk.panes).filter { $0.folder != $1.folder }.count
         if missing > 1 { notify("\(missing) pastas não existem mais. Abri as mais próximas.") }
+    }
+
+    isolated deinit {
+        processCheck?.invalidate()
     }
 
     // MARK: What the window shows
@@ -113,7 +131,7 @@ final class DeskController {
         selection.remove(id)
         if focusedPaneID == id { focusedPaneID = nil }
         if enlargedPaneID == id { enlargedPaneID = nil }
-        guard let shell = sessions.removeValue(forKey: id)?.stop() else { return }
+        guard let shell = sessions.removeValue(forKey: id).flatMap({ $0.stop() }) else { return }
         Task { await endShells([shell]) }
     }
 
@@ -360,10 +378,13 @@ final class DeskController {
     // MARK: Sessions
 
     func startSession(_ pane: Pane, running command: String? = nil) {
+        let launch = launch(pane.id)
         let session = PaneSession(paneID: pane.id, surface: makeSurface())
         sessions[pane.id] = session
         session.surface.onEvent = { [weak self] in self?.handle($0, from: pane.id) }
-        session.start(launch(pane.id), folder: folderToOpen(pane), running: command, at: now())
+        session.start(launch, folder: folderToOpen(pane), running: command, at: now())
+        if openPaneID == pane.id { note(.openChanged(true), in: session) }
+        if !launch.hasIntegration { startCheckingProcesses() }
     }
 
     private func folderToOpen(_ pane: Pane) -> String {
@@ -378,28 +399,36 @@ final class DeskController {
     private func handle(_ event: SurfaceEvent, from id: UUID) {
         guard let session = sessions[id] else { return }
         switch event {
-        case .signal(.folder(let folder)):
-            desk.changeFolder(of: id, to: folder)
-            session.showFolder(folder)
-        case .signal(.ready):
-            session.becomeReady()
-        case .signal(.commandStarted(let command)):
-            session.commandStarted(command)
-            desk.setResume(resumeAction(for: command), of: id)
-        case .signal(.commandFinished):
-            session.commandFinished()
-            desk.setResume(nil, of: id)
-        case .exited:
-            handleExit(of: session)
-        case .signal(.attention), .agent, .bell, .interruptSent:
-            break
+        case .signal(let signal):
+            note(.signal(signal), in: session)
+            follow(signal, in: session)
+        case .agent(let state): note(.agent(state), in: session)
+        case .bell: note(.bell, in: session)
+        case .interruptSent: note(.interruptSent, in: session)
+        case .exited: handleExit(of: session)
         }
+    }
+
+    private func follow(_ signal: TerminalSignal, in session: PaneSession) {
+        switch signal {
+        case .folder(let folder): changeFolder(of: session, to: folder)
+        case .ready: session.becomeReady()
+        case .commandStarted(let command): desk.setResume(resumeAction(for: command), of: session.paneID)
+        case .commandFinished: desk.setResume(nil, of: session.paneID)
+        case .attention: break
+        }
+    }
+
+    func changeFolder(of session: PaneSession, to folder: String) {
+        guard desk.pane(session.paneID)?.folder != folder else { return session.showFolder(folder) }
+        desk.changeFolder(of: session.paneID, to: folder)
+        session.showFolder(folder)
     }
 
     private func handleExit(of session: PaneSession) {
         switch shellExit(runningFor: now().timeIntervalSince(session.startedAt)) {
         case .closePane: closePane(session.paneID)
-        case .keepPaused: session.markPaused()
+        case .keepPaused: _ = stop(session)
         }
     }
 }
