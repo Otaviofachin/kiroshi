@@ -3,7 +3,14 @@ name: macOS
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+
+# Um push novo substitui a execução anterior, que pode ainda estar na fila por um Mac.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   core-tests-linux:
@@ -19,9 +26,22 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2 # para comparar o PR com a base dele
       - run: swift test --parallel
-      - run: ./build.sh --dmg
-      - uses: actions/upload-artifact@v6
+      # O instalador compila tudo de novo, otimizado e para duas arquiteturas, e leva o dobro do tempo dos testes.
+      # Por isso um PR só de código não o monta: um erro que só exista nessa versão aparece na main, depois do merge.
+      - name: Decide se monta o instalador
+        id: installer
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]] ||
+            ! git diff --quiet HEAD^1 HEAD -- build.sh Package.swift Package.resolved Resources .github/workflows/macos.yml; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.installer.outputs.needed
+        run: ./build.sh --dmg
+      - if: steps.installer.outputs.needed
+        uses: actions/upload-artifact@v6
         with:
           name: Kiroshi
           path: build/Kiroshi.dmg
