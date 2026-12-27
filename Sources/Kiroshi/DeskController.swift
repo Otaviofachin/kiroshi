@@ -386,7 +386,7 @@ final class DeskController {
         session.surface.onEvent = { [weak self] in self?.handle($0, from: pane.id) }
         session.start(launch, folder: folderToOpen(pane), running: command, at: now())
         if openPaneID == pane.id { note(.openChanged(true), in: session) }
-        if !launch.hasIntegration { startCheckingProcesses() }
+        if session.needsChecking { startCheckingProcesses() }
     }
 
     private func folderToOpen(_ pane: Pane) -> String {
@@ -402,6 +402,7 @@ final class DeskController {
         guard let session = sessions[id] else { return }
         switch event {
         case .signal(let signal):
+            if signal != .attention { session.noteReport() }
             note(.signal(signal), in: session)
             follow(signal, in: session)
         case .agent(let state): note(.agent(state), in: session)
@@ -419,6 +420,12 @@ final class DeskController {
         case .commandFinished: desk.setResume(nil, of: session.paneID)
         case .attention: break
         }
+    }
+
+    /// Its end was never reported, so nothing is known about it.
+    func forgetCommand(of session: PaneSession) {
+        note(.signal(.commandFinished(exitCode: 0)), in: session)
+        desk.setResume(nil, of: session.paneID)
     }
 
     func changeFolder(of session: PaneSession, to folder: String) {

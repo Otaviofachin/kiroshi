@@ -61,6 +61,28 @@ final class ShellProcessTests: XCTestCase {
         XCTAssertEqual(shell.process.folder, home.url.path + "/web")
     }
 
+    /// A shell that says it runs something while the system sees it waiting is taken as one that stopped reporting.
+    func testTheSystemSeesEveryKindOfRunningCommand() throws {
+        let home = try TestHome()
+        try home.write("#!/bin/sh\nsleep 30\n", to: "bin/claude", executable: true)
+        let commands = [
+            "claude", "(cd /; sleep 30)", "sleep 30 | cat", "sleep 30 | while read -r line; do echo $line; done",
+            "demora() { sleep 30 }; demora", "while true; do sleep 1; done", "cd / && sleep 30", "eval 'sleep 30'",
+        ]
+        let shells = commands.map { _ in TestShell(home.launch(), folder: home.url.path) }
+        for (shell, command) in zip(shells, commands) {
+            XCTAssertTrue(shell.waitUntilReady())
+            shell.type(command)
+        }
+        for (shell, command) in zip(shells, commands) { XCTAssertTrue(shell.wait { shell.process.isBusy }, command) }
+        var idleChecks = commands.map { _ in 0 }
+        for _ in 0..<150 {
+            for (index, shell) in shells.enumerated() where !shell.process.isBusy { idleChecks[index] += 1 }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        for (command, count) in zip(commands, idleChecks) { XCTAssertLessThan(count, 15, command) }
+    }
+
     func testEndKillsTheRunningCommandToo() async throws {
         let home = try TestHome()
         let shell = TestShell(home.launch(), folder: home.url.path)

@@ -87,6 +87,23 @@ final class StatusFlowTests: XCTestCase {
         controller.closePane(pane.id)
     }
 
+    /// A tool may replace the shell by one that no longer reports. The system still knows what runs.
+    func testAShellThatStopsReportingIsAskedLikeTheOthers() async throws {
+        try open("#!/bin/sh\n", as: "nada")
+        for _ in 0..<800 where controller.statuses[pane.id] != .idle { try await Task.sleep(for: .milliseconds(5)) }
+        let surface = try XCTUnwrap(controller.sessions[pane.id]?.surface)
+        surface.send("troca() { exec zsh -f }; troca\r")
+        try await wait(for: .running)
+        try await wait(for: .idle)
+        XCTAssertNil(pane.resume)
+        XCTAssertNil(controller.resumeTitle(pane.id))
+        surface.send("cd /usr/lib; sleep 1.3\r")
+        try await wait(for: .running)
+        try await wait(for: .idle)
+        XCTAssertEqual(pane.folder, "/usr/lib")
+        controller.closePane(pane.id)
+    }
+
     func testPausingAnAgentOffersItsConversation() async throws {
         try openFakeClaude()
         try await wait(for: .working)

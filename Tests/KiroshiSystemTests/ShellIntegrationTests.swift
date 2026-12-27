@@ -85,6 +85,37 @@ final class ShellIntegrationTests: XCTestCase {
         }
     }
 
+    /// Some configurations empty the lists of hooks, when opening or later with `source ~/.zshrc`.
+    func testAConfigurationThatEmptiesTheHooksKeepsReporting() throws {
+        let home = try TestHome(files: [".zshrc": "precmd_functions=(); preexec_functions=(); chpwd_functions=()", "web/nada": ""])
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run("sh -c 'exit 7'"), 7)
+        XCTAssertNotNil(shell.run("source ~/.zshrc"), "\(shell.signals)")
+        XCTAssertEqual(shell.run("cd web; sh -c 'exit 8'"), 8)
+        XCTAssertTrue(shell.signals.contains(.folder(home.url.path + "/web")))
+    }
+
+    func testAHookOfTheUserDoesNotHideTheExitCode() throws {
+        let home = try TestHome(files: [".zshrc": "precmd() { false }"])
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run("sh -c 'exit 7'"), 7)
+        XCTAssertEqual(shell.run("true"), 0)
+    }
+
+    /// The usual way to load a changed configuration.
+    func testReplacingTheShellKeepsReporting() throws {
+        for command in ["exec zsh", "exec -l /bin/zsh", "exec $SHELL -l", "exec \"$SHELL\"", "recarrega"] {
+            let home = try TestHome(files: [".zshrc": "alias recarrega='exec zsh'; ABERTURAS=$((ABERTURAS + 1)); export ABERTURAS"])
+            let shell = TestShell(home.launch(), folder: home.url.path)
+            XCTAssertTrue(shell.waitUntilReady())
+            shell.type(command)
+            XCTAssertTrue(shell.wait { shell.signals.filter { $0 == .ready }.count == 2 }, "\(command) \(shell.signals)")
+            XCTAssertEqual(shell.run("[[ $ABERTURAS == 2 && -z $ZDOTDIR ]] && ! env | grep KIROSHI_TOKEN"), 0, command)
+        }
+    }
+
     func testAnAliasForClaudeKeepsWorking() throws {
         for file in [".zshenv", ".zshrc"] {
             let home = try TestHome(files: [file: "alias claude='claude --model opus'"])

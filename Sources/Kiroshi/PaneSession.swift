@@ -8,6 +8,8 @@ import Observation
 final class PaneSession {
     /// Erases whatever is typed at the prompt.
     private static let eraseLine = "\u{15}"
+    /// Checks in a row that prove the shell has stopped reporting.
+    private static let silentLimit = 3
 
     let paneID: UUID
     let surface: TerminalSurface
@@ -16,6 +18,7 @@ final class PaneSession {
     private(set) var activity = PaneActivity()
     /// Whether the shell says what it runs. Otherwise the system is asked.
     @ObservationIgnored private(set) var hasIntegration = true
+    @ObservationIgnored private var silentChecks = 0
     @ObservationIgnored private(set) var startedAt = Date.distantPast
     @ObservationIgnored private var isReady = false
     @ObservationIgnored private var pendingCommand: String?
@@ -32,6 +35,9 @@ final class PaneSession {
     /// The shell is gone, but the terminal stays on the desk.
     var isPaused: Bool { status == .paused }
     var runningCommand: String? { activity.runningCommand }
+
+    /// Whether the system has something to say that the shell may not.
+    var needsChecking: Bool { !isPaused && (!hasIntegration || runningCommand != nil) }
 
     var isBusy: Bool { !isPaused && surface.process?.isBusy == true }
 
@@ -69,6 +75,21 @@ final class PaneSession {
         var changed = activity
         changed.handle(event, at: date)
         if changed != activity { activity = changed }
+    }
+
+    /// Asked at every check. A shell replaced by another one never says that its command is over, while the system
+    /// sees it waiting. True when that has just been proved; from then on the system is asked.
+    func noticeSilence() -> Bool {
+        guard hasIntegration, isReady, surface.process != nil else { return false }
+        silentChecks = runningCommand != nil && !isBusy ? silentChecks + 1 : 0
+        guard silentChecks == Self.silentLimit else { return false }
+        hasIntegration = false
+        return true
+    }
+
+    func noteReport() {
+        hasIntegration = true
+        silentChecks = 0
     }
 
     func showFolder(_ folder: String) {

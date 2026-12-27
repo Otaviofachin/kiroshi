@@ -26,6 +26,7 @@ extension DeskController {
     private func reportingChange<Result>(of session: PaneSession, _ change: () -> Result) -> Result {
         let earlier = session.status
         let result = change()
+        if session.needsChecking { startCheckingProcesses() }
         if session.status != earlier { onStatusChange?(session.paneID, earlier, session.status) }
         return result
     }
@@ -43,7 +44,7 @@ extension DeskController {
         onOpen?(session.paneID)
     }
 
-    /// Shells that report nothing: the system knows whether something runs and in which folder.
+    /// The system knows whether something runs and in which folder, for shells that report nothing or stop doing it.
     func startCheckingProcesses() {
         guard processCheck == nil else { return }
         processCheck = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -52,9 +53,17 @@ extension DeskController {
     }
 
     private func checkProcesses() {
-        for session in sessions.values where !session.hasIntegration && !session.isPaused {
-            note(.busy(session.isBusy), in: session)
-            if let folder = session.surface.process?.folder { changeFolder(of: session, to: folder) }
+        for session in sessions.values where session.needsChecking {
+            if session.noticeSilence() { forgetCommand(of: session) }
+            if !session.hasIntegration { askSystem(about: session) }
         }
+        guard !sessions.values.contains(where: \.needsChecking) else { return }
+        processCheck?.invalidate()
+        processCheck = nil
+    }
+
+    private func askSystem(about session: PaneSession) {
+        note(.busy(session.isBusy), in: session)
+        if let folder = session.surface.process?.folder { changeFolder(of: session, to: folder) }
     }
 }
