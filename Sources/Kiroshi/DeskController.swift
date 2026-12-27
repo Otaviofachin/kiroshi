@@ -131,7 +131,7 @@ final class DeskController {
         selection.remove(id)
         if focusedPaneID == id { focusedPaneID = nil }
         if enlargedPaneID == id { enlargedPaneID = nil }
-        guard let shell = sessions.removeValue(forKey: id).flatMap({ $0.stop() }) else { return }
+        guard let shell = sessions.removeValue(forKey: id).flatMap(stop) else { return }
         Task { await endShells([shell]) }
     }
 
