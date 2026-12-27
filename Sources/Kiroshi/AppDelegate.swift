@@ -10,9 +10,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowController: DeskWindowController?
     private var autosave: DeskAutosave?
     private var notifications: SystemNotifications?
+    private var deskLock: DeskLock?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let support = SupportDirectory.standard, store = StateStore(file: support.state)
+        // Before anything else, because even reading the desk may change its file.
+        guard takeDesk(support.lock) else { return giveWay(toCopyAt: openCopy(holding: support.lock)?.bundleURL) }
         let opening = Opening(store.load(now: .now), home: NSHomeDirectory())
         let controller = makeController(opening.desk, support: support)
         self.controller = controller
@@ -26,6 +29,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.isAppActive = NSApp.isActive
         startNotifying(about: controller)
         if opening.isFirst { addShortcutsForInstalledTools(to: controller) }
+    }
+
+    /// False only when another copy has it. Failing to find out is no reason not to open.
+    private func takeDesk(_ file: URL) -> Bool {
+        do {
+            deskLock = try claimDesk(file) { warnAboutOpenCopy(at: openCopy(holding: file)?.bundleURL) }
+            return deskLock != nil
+        } catch {
+            logger.error("Não consegui reservar a mesa: \(error.localizedDescription, privacy: .public)")
+            return true
+        }
     }
 
     private func makeController(_ desk: Desk, support: SupportDirectory) -> DeskController {
@@ -66,8 +80,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller?.isAppActive = false
     }
 
+    /// A copy without the desk quits by itself, after showing the one that has it.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        controller != nil
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -75,6 +90,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let running = controller.runningCommands
         guard running.isEmpty || confirmQuitting(running: running) else { return .terminateCancel }
         autosave?.finish()
+        // Nothing is saved from here on, so another copy may open while the terminals end.
+        deskLock = nil
         Task {
             await controller.endAll()
             sender.reply(toApplicationShouldTerminate: true)

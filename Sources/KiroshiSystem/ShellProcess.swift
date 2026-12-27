@@ -28,9 +28,19 @@ public struct ShellProcess: Sendable {
         }
     }
 
+    /// Ask while the terminal is open: once it closes, its descriptor number goes to the next one opened.
+    public var ending: EndingShell {
+        EndingShell(groups: hangUpTargets(shell: shellPID, foreground: tcgetpgrp(descriptor)))
+    }
+}
+
+/// What has to end with a shell, whatever happens to its terminal.
+public struct EndingShell: Sendable {
+    fileprivate let groups: [pid_t]
+
     /// Hangs up like a closed window would. Interactive shells ignore a polite termination request.
     public func end(gracePeriod: Duration) async {
-        var remaining = hangUpTargets(shell: shellPID, foreground: tcgetpgrp(descriptor))
+        var remaining = groups
         remaining.forEach { kill(-$0, SIGHUP) }
         let deadline = ContinuousClock.now + gracePeriod
         while ContinuousClock.now < deadline {

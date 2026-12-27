@@ -101,11 +101,11 @@ final class PaneSession {
     }
 
     /// Nothing that happens from here on is reported. Returns the shell that still has to end.
-    func stop() -> ShellProcess? {
+    func stop() -> EndingShell? {
         guard !isPaused else { return nil }
         surface.onEvent = nil
         pendingCommand = nil
         note(.paused, at: startedAt)
-        return surface.process
+        return surface.process?.ending
     }
 }

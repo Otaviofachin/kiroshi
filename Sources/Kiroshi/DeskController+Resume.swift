@@ -72,7 +72,7 @@ extension DeskController {
 }
 
 /// All at the same time, so many terminals take no longer than one.
-func endShells(_ shells: [ShellProcess]) async {
+func endShells(_ shells: [EndingShell]) async {
     await withTaskGroup { group in
         for shell in shells { group.addTask { await shell.end(gracePeriod: .seconds(3)) } }
     }

@@ -179,11 +179,12 @@ O app só observa e nunca decide uma permissão. Os botões "Permitir" e "Negar"
 
 - `~/Library/Application Support/Kiroshi/state.json`, com número de versão e gravação atômica, salvo pouco depois de cada mudança e ao sair.
 - Se o arquivo estiver corrompido, ele é renomeado e guardado, e o app abre com a mesa vazia e um aviso.
+- Uma cópia do app por vez, garantida por uma trava em `desk.lock`. A segunda avisa, traz a primeira para a frente e fecha, sem tocar em nenhum arquivo. Se você fechar a primeira com o aviso na tela, a segunda abre.
 - Nada sai da máquina. Sem telemetria e sem chamadas a modelos.
 
 ### Encerramento
 
-Sair com algo rodando pede confirmação e lista o que será encerrado. Cada terminal recebe SIGHUP no grupo de processos e, se ainda existir depois de 3 segundos, SIGKILL.
+Sair com algo rodando pede confirmação e lista o que será encerrado. Cada terminal recebe SIGHUP no grupo de processos e, se ainda existir depois de 3 segundos, SIGKILL. O que encerrar é anotado com o terminal ainda aberto, porque o número dele passa para o próximo que abrir.
 
 ## Riscos
 

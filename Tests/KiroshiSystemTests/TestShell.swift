@@ -67,12 +67,17 @@ final class TestShell: @unchecked Sendable {
     }
 
     var signals: [TerminalSignal] { lock.withLock { received } }
-    var process: ShellProcess { ShellProcess(shellPID: headless.process.shellPid, descriptor: headless.process.childfd) }
+    var descriptor: Int32 { headless.process.childfd }
+    var process: ShellProcess { process(on: descriptor) }
 
     var screen: String {
         queue.sync {
             (0..<50).compactMap { headless.terminal.getLine(row: $0)?.translateToString(trimRight: true) }.joined(separator: "\n")
         }
+    }
+
+    func process(on descriptor: Int32) -> ShellProcess {
+        ShellProcess(shellPID: headless.process.shellPid, descriptor: descriptor)
     }
 
     func type(_ line: String) {
