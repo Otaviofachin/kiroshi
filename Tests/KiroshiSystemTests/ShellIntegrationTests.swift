@@ -52,6 +52,17 @@ final class ShellIntegrationTests: XCTestCase {
         XCTAssertTrue(shell.signals.contains { if case .commandStarted(let text) = $0 { text.hasPrefix(" ") && text.contains("TOKEN=y") } else { false } })
     }
 
+    /// Whoever knew it could speak for the shell.
+    func testProgramsDoNotReceiveTheToken() throws {
+        let home = try TestHome(files: [".zshenv": "sh -c 'env' > \"$HOME/ambiente\""])
+        let shell = TestShell(home.launch(), folder: home.url.path)
+        XCTAssertTrue(shell.waitUntilReady())
+        XCTAssertEqual(shell.run("env | grep KIROSHI_TOKEN"), 1)
+        let environment = try String(contentsOf: home.url.appending(path: "ambiente"), encoding: .utf8)
+        XCTAssertTrue(environment.contains("HOME="))
+        XCTAssertFalse(environment.contains("KIROSHI_TOKEN"))
+    }
+
     func testReadyComesOnceAndAfterTheUserConfiguration() throws {
         let home = try TestHome(files: [".zshrc": "sleep 0.3"])
         let started = Date()
@@ -61,6 +72,30 @@ final class ShellIntegrationTests: XCTestCase {
         _ = shell.run("true")
         _ = shell.run("true")
         XCTAssertEqual(shell.signals.filter { $0 == .ready }.count, 1)
+    }
+
+    func testUnusualOptionsCauseNoErrors() throws {
+        for option in ["nounset", "ksh_arrays", "warn_create_global", "sh_word_split", "err_return"] {
+            let home = try TestHome(files: [".zshrc": "setopt \(option)"])
+            let shell = TestShell(home.launch(), folder: home.url.path)
+            XCTAssertTrue(shell.waitUntilReady(), option)
+            XCTAssertEqual(shell.run("echo a b"), 0, option)
+            XCTAssertTrue(shell.signals.contains(.commandStarted("echo a b")), "\(option) \(shell.signals)")
+            XCTAssertFalse(shell.screen.contains("_kiroshi"), "\(option)\n\(shell.screen)")
+        }
+    }
+
+    func testAnAliasForClaudeKeepsWorking() throws {
+        for file in [".zshenv", ".zshrc"] {
+            let home = try TestHome(files: [file: "alias claude='claude --model opus'"])
+            try home.write(Self.fakeClaude, to: "bin/claude", executable: true)
+            let shell = TestShell(home.launch(), folder: home.url.path)
+            XCTAssertTrue(shell.waitUntilReady(), file)
+            XCTAssertEqual(shell.run("claude oi"), 0, file)
+            let expected = "ARGS:[--settings][\(home.support.claudeSettings.path)][--model][opus][oi]"
+            let arrived = shell.wait { shell.screen.replacingOccurrences(of: "\n", with: "").contains(expected) }
+            XCTAssertTrue(arrived, "\(file)\n\(shell.screen)")
+        }
     }
 
     func testClaudeReceivesTheKiroshiSettings() throws {

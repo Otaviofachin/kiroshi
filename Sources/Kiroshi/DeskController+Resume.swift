@@ -6,7 +6,7 @@ import KiroshiSystem
 extension DeskController {
     /// Title of the button over a terminal. Nil when there is nothing to offer.
     func resumeTitle(_ id: UUID) -> String? {
-        guard let session = sessions[id], session.runningCommand == nil else { return nil }
+        guard let session = sessions[id], !session.activity.isRunning else { return nil }
         return desk.pane(id)?.resume?.buttonTitle ?? (session.isPaused ? "Abrir terminal" : nil)
     }
 

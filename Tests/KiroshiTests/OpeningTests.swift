@@ -12,6 +12,14 @@ final class OpeningTests: XCTestCase {
         XCTAssertNil(first.notice)
     }
 
+    func testTheShellIntegrationCanBeTurnedOff() throws {
+        let name = "kiroshi-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertTrue(isShellIntegrationEnabled(in: defaults))
+        defaults.set(false, forKey: "shellIntegration")
+        XCTAssertFalse(isShellIntegrationEnabled(in: defaults))
+    }
+
     func testASavedDeskOpensAsItWas() {
         var desk = Desk(shortcuts: [], lastFolder: "/p")
         desk.theme = .light

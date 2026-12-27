@@ -49,8 +49,8 @@ final class TestShell: @unchecked Sendable {
 
     init(_ launch: ShellLaunch, folder: String) {
         headless = HeadlessTerminal(queue: queue, options: TerminalOptions(cols: 200, rows: 50)) { _ in }
-        observation = headless.terminal.observeOscEvents(codes: [7, 133]) { [weak self] event in
-            guard let self, let signal = terminalSignal(code: event.code, payload: event.payload, localHosts: localHostNames()) else { return }
+        observation = headless.terminal.observeOscEvents(codes: [7, 133]) { [weak self, token = launch.token] event in
+            guard let self, let signal = terminalSignal(code: event.code, payload: event.payload, token: token) else { return }
             lock.withLock { self.received.append(signal) }
         }
         headless.process.startProcess(

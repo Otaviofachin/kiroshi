@@ -120,6 +120,13 @@ final class PaneActivityTests: XCTestCase {
         XCTAssertEqual(activity.status, .working)
     }
 
+    /// A program that is killed has its report taken back only after its command ends.
+    func testTheNextCommandCanCallAfterAKilledAgent() {
+        send(.signal(.commandStarted("claude")), .agent(.working), .signal(.commandFinished(exitCode: 137)), .agent(nil))
+        send(.signal(.commandStarted("codex")), .bell)
+        XCTAssertEqual(activity.status, .waiting)
+    }
+
     // MARK: Opening
 
     func testOpeningClearsWaitingAndFailed() {
@@ -177,6 +184,15 @@ final class PaneActivityTests: XCTestCase {
         send(.commandRequested("npm run dev"), .busy(true), .busy(false))
         XCTAssertEqual(activity.status, .idle)
         XCTAssertNil(activity.runningCommand)
+    }
+
+    /// The program may start and end between two checks.
+    func testAnIdleShellMeansTheRequestedCommandIsOver() {
+        activity.handle(.commandRequested("date"), at: start)
+        activity.handle(.busy(false), at: start.addingTimeInterval(1))
+        XCTAssertEqual(activity.status, .running, "o shell pode ainda estar abrindo")
+        activity.handle(.busy(false), at: start.addingTimeInterval(4))
+        XCTAssertEqual(activity.status, .idle)
     }
 
     func testPaused() {

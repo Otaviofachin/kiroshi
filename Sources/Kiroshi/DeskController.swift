@@ -44,6 +44,8 @@ final class DeskController {
     @ObservationIgnored private let makeSurface: () -> TerminalSurface
     /// The terminal, its earlier status and the new one.
     @ObservationIgnored var onStatusChange: ((UUID, PaneStatus, PaneStatus) -> Void)?
+    /// The user is now looking at this terminal.
+    @ObservationIgnored var onOpen: ((UUID) -> Void)?
     /// Asked before closing a terminal with something running.
     @ObservationIgnored var confirmClosing: (Pane) async -> Bool = { _ in true }
     /// Asks the user for a name. Nil when they give up.

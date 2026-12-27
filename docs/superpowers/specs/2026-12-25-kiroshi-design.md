@@ -155,6 +155,8 @@ O SwiftTerm fica atrás de um protocolo próprio (`TerminalSurface`), usado em u
 2. Aviso de início e fim de comando, com código de saída (OSC 133).
 3. Uma função `claude` que chama o `claude` de verdade com `--settings <arquivo do app>`. Ela não é criada se o usuário já tiver uma função com esse nome, e não interfere se ele passar o próprio `--settings`.
 
+Cada aviso leva uma senha sorteada para aquele terminal, que só o shell conhece. Sem ela, um texto na tela ou um servidor acessado por `ssh` poderia se passar pelo shell e trocar o comando que o botão oferece para rodar.
+
 Nenhum arquivo do usuário é alterado. Em outros shells o terminal funciona, mas o app só distingue "Parado" de "Rodando", pelo processo em primeiro plano.
 
 **Agentes.** O status vem do Program Status Protocol (OSC 7501), um aviso que o próprio programa escreve no terminal. O Claude Code envia desde a versão 2.1.295, sem configuração. Qualquer CLI que use o mesmo aviso ganha o mesmo tratamento.

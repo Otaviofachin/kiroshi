@@ -7,11 +7,16 @@ import SwiftTerm
 private let logger = Logger(subsystem: "io.github.otaviofachin.kiroshi", category: "terminal")
 
 final class SwiftTermSurface: TerminalSurface {
+    /// Lines kept above the screen, against the 500 the library keeps.
+    private static let scrollback = 10_000
     private static let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
     private static let padding: CGFloat = 10
     private static let cellSize = measureCell()
 
-    let terminal = ReportingTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400), font: font, options: .init())
+    let terminal = ReportingTerminalView(
+        frame: NSRect(x: 0, y: 0, width: 640, height: 400), font: font, options: TerminalOptions(scrollback: scrollback)
+    )
+    private let clipboardGuard: ClipboardGuard
     private let container = PaddedView()
     private var observation: TerminalOscObservation?
     private var keyMonitor: Any?
@@ -20,6 +25,8 @@ final class SwiftTermSurface: TerminalSurface {
     var onEvent: ((SurfaceEvent) -> Void)?
 
     init() {
+        clipboardGuard = ClipboardGuard(terminal)
+        terminal.terminalDelegate = clipboardGuard
         terminal.optionAsMetaKey = false
         container.embed(terminal, padding: Self.padding)
         do {
@@ -29,7 +36,6 @@ final class SwiftTermSurface: TerminalSurface {
         }
         terminal.report = { [weak self] in self?.onEvent?($0) }
         terminal.scaleChanged = { [weak self] in self?.matchTextScale() }
-        observeSignals()
         observeInterruptions()
     }
 
@@ -74,6 +80,7 @@ final class SwiftTermSurface: TerminalSurface {
     }
 
     func start(_ launch: ShellLaunch, folder: String) {
+        observeSignals(token: launch.token)
         terminal.startProcess(
             executable: launch.executable,
             args: [],
@@ -111,10 +118,9 @@ final class SwiftTermSurface: TerminalSurface {
     }
 
     /// Reports arrive on a background queue; the main queue keeps their order, which `Task` would not.
-    private func observeSignals() {
-        let hosts = localHostNames()
+    private func observeSignals(token: String?) {
         observation = terminal.observeOscEvents(codes: [7, 9, 133, 777]) { [weak self] event in
-            guard let signal = terminalSignal(code: event.code, payload: event.payload, localHosts: hosts) else { return }
+            guard let signal = terminalSignal(code: event.code, payload: event.payload, token: token) else { return }
             DispatchQueue.main.async {
                 self?.onEvent?(.signal(signal))
                 // A program that was killed leaves its last report behind.

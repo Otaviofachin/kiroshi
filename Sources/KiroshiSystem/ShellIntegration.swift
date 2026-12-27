@@ -23,6 +23,9 @@ private let claudeSettings = #"""
 /// zsh reads `.zshenv` first. Putting `ZDOTDIR` back right away makes it load everything else from the usual place.
 private let zshIntegration = #"""
 # Gerado pelo Kiroshi a cada abertura. Alterações aqui são perdidas.
+# Prova ao app que o aviso veio deste shell. Nenhum programa aberto daqui pode recebê-la.
+typeset -g _kiroshi_token=$KIROSHI_TOKEN
+unset KIROSHI_TOKEN
 if [[ -n ${KIROSHI_USER_ZDOTDIR+x} ]]; then
   export ZDOTDIR=$KIROSHI_USER_ZDOTDIR
   unset KIROSHI_USER_ZDOTDIR
@@ -34,7 +37,9 @@ fi
 if [[ -o interactive ]]; then
   autoload -Uz add-zsh-hook add-zle-hook-widget
 
+  # O `emulate` protege cada função das opções que o usuário tiver ligado.
   _kiroshi_encode() {
+    emulate -L zsh
     local LC_ALL=C text=$1 encoded= byte code
     local -i position
     for ((position = 1; position <= ${#text}; position++)); do
@@ -46,34 +51,40 @@ if [[ -o interactive ]]; then
         encoded+=$code
       fi
     done
-    REPLY=$encoded
+    typeset -g REPLY=$encoded
   }
 
   _kiroshi_folder() {
+    emulate -L zsh
     _kiroshi_encode "$PWD"
-    printf '\e]7;file://%s%s\a' "$HOST" "$REPLY"
+    printf '\e]7;file://%s%s?kiroshi=%s\a' "$HOST" "$REPLY" "$_kiroshi_token"
   }
 
   _kiroshi_preexec() {
-    _kiroshi_running=1
+    emulate -L zsh
+    typeset -g _kiroshi_running=1
     _kiroshi_encode "${1[1,2000]}"
-    printf '\e]133;C;cmdline_url=%s\a' "$REPLY"
+    printf '\e]133;C;kiroshi=%s;cmdline_url=%s\a' "$_kiroshi_token" "$REPLY"
   }
 
   _kiroshi_precmd() {
     local exit_code=$?
-    [[ -n $_kiroshi_running ]] && printf '\e]133;D;%d\a' $exit_code
-    _kiroshi_running=
+    emulate -L zsh
+    [[ -n $_kiroshi_running ]] && printf '\e]133;D;%d;kiroshi=%s\a' $exit_code "$_kiroshi_token"
+    typeset -g _kiroshi_running=
     _kiroshi_folder
     [[ -z $_kiroshi_prepared ]] && _kiroshi_prepare
   }
 
   # Runs at the first prompt, when the user's configuration is already loaded.
   _kiroshi_prepare() {
-    _kiroshi_prepared=1
+    emulate -L zsh
+    typeset -g _kiroshi_prepared=1
     add-zle-hook-widget line-init _kiroshi_ready
     if (( $+commands[claude] && ! $+functions[claude] )); then
-      claude() {
+      # Com `function`, um alias de mesmo nome não estraga a leitura deste arquivo.
+      function claude {
+        emulate -L zsh
         # Aberto por outro Claude, que copia as funções do usuário: a conversa do terminal é a de fora.
         if [[ -n $CLAUDECODE ]]; then
           command claude "$@"
@@ -90,9 +101,10 @@ if [[ -o interactive ]]; then
   }
 
   _kiroshi_ready() {
+    emulate -L zsh
     [[ -n $_kiroshi_announced ]] && return
-    _kiroshi_announced=1
-    printf '\e]133;B\a'
+    typeset -g _kiroshi_announced=1
+    printf '\e]133;B;kiroshi=%s\a' "$_kiroshi_token"
   }
 
   add-zsh-hook precmd _kiroshi_precmd

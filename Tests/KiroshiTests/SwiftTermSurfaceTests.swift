@@ -1,6 +1,7 @@
 import AppKit
 import KiroshiCore
 import KiroshiSystem
+import ObjectiveC
 import XCTest
 @testable import Kiroshi
 
@@ -26,7 +27,7 @@ final class SwiftTermSurfaceTests: XCTestCase {
     }
 
     func testEventsArriveInOrder() async throws {
-        let surface = try start(printing: #"\033]133;C;cmdline_url=ls\a\033]7;file:///tmp\a\033]133;D;3\a"#)
+        let surface = try start(printing: #"\033]133;C;kiroshi=t;cmdline_url=ls\a\033]7;file:///tmp?kiroshi=t\a\033]133;D;3;kiroshi=t\a"#)
         try await wait { self.events.contains(.signal(.commandFinished(exitCode: 3))) }
         XCTAssertEqual(events.prefix(3), [.signal(.commandStarted("ls")), .signal(.folder("/tmp")), .signal(.commandFinished(exitCode: 3))])
         withExtendedLifetime(surface) {}
@@ -52,9 +53,12 @@ final class SwiftTermSurfaceTests: XCTestCase {
 
     /// A program that is killed has no time to take its report back.
     func testAReportEndsWithItsCommand() async throws {
-        let surface = try start(printing: #"\033]133;C\a\033]7501;state=working\a' ; sleep 0.1; printf '\033]133;D;137\a"#)
+        let begin = #"\033]133;C;kiroshi=t;cmdline_url=x\a\033]7501;state=working\a"#, end = #"\033]133;D;137;kiroshi=t\a"#
+        let surface = try start(printing: begin + "' ; sleep 0.1; printf '" + end)
         try await wait { self.events.last == .agent(nil) }
-        XCTAssertEqual(events, [.signal(.commandStarted("")), .agent(.working), .signal(.commandFinished(exitCode: 137)), .agent(nil)])
+        // The library delivers the report and the start of the command in any order.
+        XCTAssertTrue(events.prefix(2).contains(.agent(.working)), "\(events)")
+        XCTAssertEqual(events.dropFirst(2), [.signal(.commandFinished(exitCode: 137)), .agent(nil)])
         withExtendedLifetime(surface) {}
     }
 
@@ -79,6 +83,30 @@ final class SwiftTermSurfaceTests: XCTestCase {
     func testLastLineSkipsBlankLines() async throws {
         let surface = try start(printing: #"primeira\r\nsegunda ção\r\n\r\n\r\n"#)
         try await wait { surface.lastLine == "segunda ção" }
+    }
+
+    /// Anything printed on the terminal can ask, even a machine reached through `ssh`.
+    func testProgramsCannotReadTheClipboard() async throws {
+        let clipboard = replaceClipboard()
+        clipboard.setString("senha", forType: .string)
+        let surface = try start(script: """
+            stty -echo; printf '\\033]52;c;?\\a'; IFS= read -r -t 1 -n 5 answer; printf 'resposta=%d.' ${#answer}
+            """)
+        try await wait { surface.contents.contains("resposta=") }
+        XCTAssertTrue(surface.contents.contains("resposta=0."), surface.contents)
+    }
+
+    func testProgramsCanStillCopy() async throws {
+        let clipboard = replaceClipboard()
+        let surface = try start(script: "printf '\\033]52;c;%s\\a' \"$(printf copiado | base64)\"")
+        try await wait { clipboard.string(forType: .string) == "copiado" }
+        withExtendedLifetime(surface) {}
+    }
+
+    func testKeepsThousandsOfLines() async throws {
+        let surface = try start(script: "seq 1 5000; echo fim")
+        try await wait { surface.lastLine == "fim" }
+        XCTAssertTrue(surface.contents.hasPrefix("1\n2\n"), String(surface.contents.prefix(20)))
     }
 
     func testOnlyControlCIsAnInterruption() {
@@ -164,20 +192,45 @@ final class SwiftTermSurfaceTests: XCTestCase {
     }
 
     private func start(printing text: String, exitCode: Int = 0) throws -> SwiftTermSurface {
+        try start(script: "sleep 0.1; printf '\(text)'; sleep 0.2; exit \(exitCode)")
+    }
+
+    private func start(script contents: String) throws -> SwiftTermSurface {
         let script = FileManager.default.temporaryDirectory.appending(path: "kiroshi-\(UUID().uuidString).sh")
-        try "#!/bin/sh\nsleep 0.1; printf '\(text)'; sleep 0.2; exit \(exitCode)\n".write(to: script, atomically: true, encoding: .utf8)
+        try "#!/bin/bash\n\(contents)\n".write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         scripts.append(script)
         let surface = SwiftTermSurface()
         surface.view.setFrameSize(SwiftTermSurface.size(columns: 80, rows: 24))
         surface.onEvent = { [weak self] in self?.events.append($0) }
-        surface.start(ShellLaunch(executable: script.path, execName: "sh", environment: ["PATH": "/usr/bin:/bin"], hasIntegration: false), folder: "/tmp")
+        let environment = ["PATH": "/usr/bin:/bin", "KIROSHI_TOKEN": "t"]
+        surface.start(ShellLaunch(executable: script.path, execName: "sh", environment: environment, hasIntegration: true), folder: "/tmp")
         return surface
+    }
+
+    /// The user's own clipboard is never touched by a test.
+    private func replaceClipboard() -> NSPasteboard {
+        NSPasteboard.swapGeneralWithTestClipboard()
+        addTeardownBlock { NSPasteboard.swapGeneralWithTestClipboard() }
+        clipboardOfTheTest.clearContents()
+        return clipboardOfTheTest
     }
 
     private func wait(until condition: () -> Bool) async throws {
         for _ in 0..<400 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(condition(), "\(events)")
+    }
+}
+
+nonisolated(unsafe) private let clipboardOfTheTest = NSPasteboard.withUniqueName()
+
+private extension NSPasteboard {
+    @objc class func testClipboard() -> NSPasteboard { clipboardOfTheTest }
+
+    static func swapGeneralWithTestClipboard() {
+        guard let original = class_getClassMethod(self, #selector(getter: general)),
+              let replacement = class_getClassMethod(self, #selector(testClipboard)) else { return }
+        method_exchangeImplementations(original, replacement)
     }
 }
 

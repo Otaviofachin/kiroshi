@@ -19,6 +19,13 @@ final class ShellProcessTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(launch.environment["LANG"]).hasSuffix(".UTF-8"))
     }
 
+    func testEachTerminalHasItsOwnToken() throws {
+        let home = try TestHome()
+        XCTAssertNotNil(home.launch().token)
+        XCTAssertNotEqual(home.launch().token, home.launch().token)
+        XCTAssertNil(home.launch(shell: "/bin/bash").token)
+    }
+
     func testAnInvalidSystemLocaleFallsBackToEnglish() {
         XCTAssertEqual(shellLanguage(systemLocale: "pt_BR"), "pt_BR.UTF-8")
         XCTAssertEqual(shellLanguage(systemLocale: "en_XX"), "en_US.UTF-8")

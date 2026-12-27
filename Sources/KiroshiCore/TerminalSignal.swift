@@ -9,39 +9,38 @@ public enum TerminalSignal: Equatable, Sendable {
     case attention
 }
 
-/// - Parameter localHosts: names of this machine; a folder reported by another one comes from `ssh` and is ignored.
-public func terminalSignal(code: Int, payload: [UInt8], localHosts: Set<String>) -> TerminalSignal? {
+/// - Parameter token: known only by the shell of this terminal. Anything printed on the screen, even by another machine
+///   through `ssh`, can imitate the shell, so its reports only count with the token. Nil when the shell reports nothing.
+public func terminalSignal(code: Int, payload: [UInt8], token: String?) -> TerminalSignal? {
     guard let text = String(bytes: payload, encoding: .utf8) else { return nil }
     switch code {
-    case 7: return folderSignal(text, localHosts: localHosts)
-    case 133: return commandSignal(text)
+    case 7: return token.flatMap { folderSignal(text, token: $0) }
+    case 133: return token.flatMap { commandSignal(text, token: $0) }
     case 9, 777: return isNotice(text, code: code) ? .attention : nil
     default: return nil
     }
 }
 
-private func folderSignal(_ text: String, localHosts: Set<String>) -> TerminalSignal? {
-    let scheme = "file://"
-    guard text.hasPrefix(scheme) else { return nil }
-    let location = text.dropFirst(scheme.count)
+/// `file://machine/folder?kiroshi=token`
+private func folderSignal(_ text: String, token: String) -> TerminalSignal? {
+    let scheme = "file://", proof = "?kiroshi=" + token
+    guard text.hasPrefix(scheme), text.hasSuffix(proof) else { return nil }
+    let location = text.dropFirst(scheme.count).dropLast(proof.count)
     guard let slash = location.firstIndex(of: "/") else { return nil }
-    let host = location[..<slash].lowercased()
-    let isLocal = host.isEmpty || host == "localhost" || localHosts.contains { $0.lowercased() == host }
-    guard isLocal else { return nil }
     return String(location[slash...]).removingPercentEncoding.map(TerminalSignal.folder)
 }
 
-private func commandSignal(_ text: String) -> TerminalSignal? {
+private func commandSignal(_ text: String, token: String) -> TerminalSignal? {
     let fields = text.split(separator: ";", omittingEmptySubsequences: false)
+    guard fields.contains("kiroshi=" + token) else { return nil }
     switch fields.first {
     case "B":
         return .ready
     case "C":
         let key = "cmdline_url="
-        guard let field = fields.first(where: { $0.hasPrefix(key) }) else { return .commandStarted("") }
+        guard let field = fields.first(where: { $0.hasPrefix(key) }) else { return nil }
         return String(field.dropFirst(key.count)).removingPercentEncoding.map(TerminalSignal.commandStarted)
     case "D":
-        guard fields.count > 1 else { return .commandFinished(exitCode: 0) }
         return Int(fields[1]).map { .commandFinished(exitCode: $0) }
     default:
         return nil

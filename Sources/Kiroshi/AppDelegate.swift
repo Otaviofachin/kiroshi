@@ -29,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func makeController(_ desk: Desk, support: SupportDirectory) -> DeskController {
-        let integration = installIntegration(in: support) ? support : nil
+        let integration = isShellIntegrationEnabled(in: .standard) && installIntegration(in: support) ? support : nil
         return DeskController(
             desk: desk,
             launch: { shellLaunch(paneID: $0, environment: ProcessInfo.processInfo.environment, integration: integration) },
@@ -92,4 +92,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return false
         }
     }
+}
+
+/// On unless turned off by hand, for a zsh setup that does not get along with it.
+func isShellIntegrationEnabled(in defaults: UserDefaults) -> Bool {
+    defaults.object(forKey: "shellIntegration") == nil || defaults.bool(forKey: "shellIntegration")
 }
