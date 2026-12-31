@@ -136,12 +136,12 @@ final class DeskViewTests: XCTestCase {
     }
 
     func testTheMenuDependsOnWhatIsUnderThePointer() async throws {
-        XCTAssertEqual(menuTitles(at: CGPoint(x: 100, y: 200)), ["Ampliar", "Criar grupo…", "Renomear…", "Duplicar", "Fechar"])
+        XCTAssertEqual(menuTitles(at: CGPoint(x: 100, y: 200)), ["Ampliar", "Pausar", "Criar grupo…", "Renomear…", "Duplicar", "Fechar"])
         controller.createGroup(with: [ids[0]], name: "Feature")
         try await Task.sleep(for: .milliseconds(260))
-        XCTAssertEqual(menuTitles(at: onScreen(100, 200)), ["Ampliar", "Tirar do grupo", "Renomear…", "Duplicar", "Fechar"])
+        XCTAssertEqual(menuTitles(at: onScreen(100, 200)), ["Ampliar", "Pausar", "Tirar do grupo", "Renomear…", "Duplicar", "Fechar"])
         XCTAssertEqual(menuTitles(at: onScreen(600, 200)), [
-            "Ampliar", "Criar grupo…", "Mover para Feature", "Renomear…", "Duplicar", "Fechar",
+            "Ampliar", "Pausar", "Criar grupo…", "Mover para Feature", "Renomear…", "Duplicar", "Fechar",
         ])
         XCTAssertEqual(menuTitles(at: onScreen(100, 330)), ["Novo terminal no grupo", "Pausar tudo", "Renomear…", "Desagrupar"])
         XCTAssertEqual(menuTitles(at: onScreen(600, 700)), ["Terminal", "Criar atalho…", "Reabrir o último fechado"])
@@ -173,8 +173,18 @@ final class DeskViewTests: XCTestCase {
     }
 
     private func menuTitles(at point: CGPoint) -> [String]? {
-        let menu = window.contentView?.menu(for: mouseEvent(.rightMouseDown, point))
-        return menu?.items.filter { !$0.isSeparatorItem }.map(\.title)
+        menu(at: point)?.items.filter { !$0.isSeparatorItem }.map(\.title)
+    }
+
+    private func menu(at point: CGPoint) -> NSMenu? {
+        window.contentView?.menu(for: mouseEvent(.rightMouseDown, point))
+    }
+
+    private func choose(_ title: String, at point: CGPoint) throws {
+        let menu = try XCTUnwrap(menu(at: point))
+        let index = menu.indexOfItem(withTitle: title)
+        guard index >= 0 else { return XCTFail("Sem \"\(title)\" em \(menu.items.map(\.title))") }
+        menu.performActionForItem(at: index)
     }
 
     /// A window in use offers the key to its views as a shortcut first. This one is never in use.
@@ -215,6 +225,33 @@ final class DeskViewTests: XCTestCase {
         XCTAssertEqual(menuTitles(at: onScreen(100, 330)), [
             "Novo terminal no grupo", "Pausar tudo", "Retomar tudo", "Renomear…", "Desagrupar",
         ])
+    }
+
+    func testOneTerminalIsPausedAndResumedByItsMenu() async throws {
+        for id in ids { controller.sessions[id]?.surface.onEvent?(.signal(.commandStarted("npm run dev"))) }
+        try choose("Pausar", at: onScreen(100, 200))
+        XCTAssertEqual(ids.map { controller.statuses[$0] }, [.paused, .running])
+        XCTAssertEqual(menuTitles(at: onScreen(100, 200))?[1], "Retomar")
+        XCTAssertEqual(menuTitles(at: onScreen(600, 200))?[1], "Pausar")
+
+        try choose("Retomar", at: onScreen(100, 200))
+        XCTAssertEqual(ids.map { controller.statuses[$0] }, [.running, .running])
+        XCTAssertEqual((controller.sessions[ids[0]]?.surface as? FakeSurface)?.sent, ["npm run dev\r"])
+    }
+
+    func testTheMenuOfATerminalPausesAndResumesItsWholeGroup() async throws {
+        for id in ids { controller.sessions[id]?.surface.onEvent?(.signal(.commandStarted("npm run dev"))) }
+        controller.createGroup(with: ids, name: "Feature")
+        try await Task.sleep(for: .milliseconds(260))
+        try choose("Pausar", at: onScreen(100, 200))
+        XCTAssertEqual(menuTitles(at: onScreen(100, 200)), [
+            "Ampliar", "Retomar", "Pausar todos do grupo", "Retomar todos do grupo", "Tirar do grupo", "Renomear…", "Duplicar", "Fechar",
+        ])
+
+        try choose("Pausar todos do grupo", at: onScreen(100, 200))
+        XCTAssertEqual(ids.map { controller.statuses[$0] }, [.paused, .paused])
+        try choose("Retomar todos do grupo", at: onScreen(600, 200))
+        XCTAssertEqual(ids.map { controller.statuses[$0] }, [.running, .running])
     }
 
     /// Two conversations of the same program have the same title.
