@@ -51,6 +51,6 @@ Ao reabrir, a mesa volta igual, e um botão roda de novo o que estava rodando.
 
 ## Privacidade
 
-Nada sai do seu computador. O app guarda a mesa e o último comando de cada terminal, nunca o texto da tela. Um comando digitado com espaço na frente não é guardado.
+Nada sai do seu computador. O app guarda a mesa, o último comando de cada terminal e, quando o programa informa, como voltar para ele. Nunca guarda o texto da tela nem um comando digitado com espaço na frente.
 
 Licença [MIT](LICENSE).

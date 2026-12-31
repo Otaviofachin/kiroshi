@@ -10,7 +10,7 @@ APP_DIR="$PACKAGE_DIR/build/Kiroshi.app"
 INSTALLER="$PACKAGE_DIR/build/Kiroshi.dmg"
 EXECUTABLE_NAME="Kiroshi"
 BUNDLE_ID="io.github.otaviofachin.kiroshi"
-VERSION="0.1.0"
+VERSION="0.2.0"
 MINIMUM_MACOS="14.0"
 
 build_binary() {
