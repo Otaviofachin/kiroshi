@@ -44,6 +44,56 @@ final class PaneResizingTests: XCTestCase {
         XCTAssertEqual(desk[a1].frame, CGRect(x: 0, y: 0, width: 240, height: 150))
     }
 
+    // MARK: Lining up
+
+    /// Sizes outside the grid of ten, as they are after opening at 80 columns by 24 lines.
+    private var unevenDesk: Desk {
+        var desk = sampleDesk
+        desk[a1].frame = CGRect(x: 0, y: 0, width: 660, height: 703)
+        desk[a2].frame = CGRect(x: 680, y: 2, width: 610, height: 332)
+        desk[a3].frame = CGRect(x: 680, y: 353, width: 610, height: 402)
+        desk[b1].frame.origin.x = 3000
+        return desk
+    }
+
+    func testAnEdgeStopsWhereTheNeighborEnds() {
+        for movement in [-58, -52, -46] as [CGFloat] {
+            let desk = unevenDesk.resizing(a3, edges: .bottom, by: CGSize(width: 0, height: movement))
+            XCTAssertEqual(desk[a3].frame.maxY, unevenDesk[a1].frame.maxY, "\(movement)")
+        }
+    }
+
+    func testAnEdgeStopsAtTheUsualGapFromTheNeighbor() {
+        let desk = unevenDesk.resizing(a2, edges: .bottom, by: CGSize(width: 0, height: -6))
+        XCTAssertEqual(desk[a2].frame.maxY, unevenDesk[a3].frame.minY - 20)
+        XCTAssertEqual(desk[a3], unevenDesk[a3])
+    }
+
+    func testAwayFromNeighborsAnEdgeFollowsTheGrid() {
+        for (movement, end) in [(-41, 710), (-30, 730), (47, 800)] as [(CGFloat, CGFloat)] {
+            let desk = unevenDesk.resizing(a3, edges: .bottom, by: CGSize(width: 0, height: movement))
+            XCTAssertEqual(desk[a3].frame.maxY, end, "\(movement)")
+        }
+    }
+
+    func testEverySideLinesUp() {
+        let pane = Pane(title: "Solto", folder: "/", frame: CGRect(x: 50, y: 50, width: 250, height: 250))
+        let sides: [(ResizeEdges, CGRect, CGSize, CGRect)] = [
+            (.right, CGRect(x: 3, y: 500, width: 330, height: 200), CGSize(width: 29, height: 0), CGRect(x: 50, y: 50, width: 283, height: 250)),
+            (.left, CGRect(x: 3, y: 500, width: 330, height: 200), CGSize(width: -49, height: 0), CGRect(x: 3, y: 50, width: 297, height: 250)),
+            (.bottom, CGRect(x: 500, y: 3, width: 200, height: 330), CGSize(width: 0, height: 29), CGRect(x: 50, y: 50, width: 250, height: 283)),
+            (.top, CGRect(x: 500, y: 3, width: 200, height: 330), CGSize(width: 0, height: -49), CGRect(x: 50, y: 3, width: 250, height: 297)),
+        ]
+        for (edges, neighbor, movement, expected) in sides {
+            let desk = Desk(panes: [pane, Pane(title: "Vizinho", folder: "/", frame: neighbor)], lastFolder: "/")
+            XCTAssertEqual(desk.resizing(pane.id, edges: edges, by: movement)[pane.id].frame, expected, "\(edges.rawValue)")
+        }
+    }
+
+    func testAShakyHandDoesNotResize() {
+        XCTAssertEqual(unevenDesk.resizing(a3, edges: [.right, .bottom], by: CGSize(width: 4, height: -4)), unevenDesk)
+    }
+
     func testExpandingGrowsInPlace() {
         var desk = sampleDesk
         desk.toggleExpansion(a2)

@@ -143,6 +143,127 @@ final class GroupingTests: XCTestCase {
         XCTAssertEqual(desk[b1].groupID, groupB)
     }
 
+    // MARK: Making room for what was dropped
+
+    func testAMatePartlyUnderTheDroppedPaneMovesAside() {
+        let desk = dropping(a2, at: CGPoint(x: 430, y: 0))
+        XCTAssertEqual(desk[a2].frame.origin, CGPoint(x: 430, y: 0), "Fica onde foi solto")
+        XCTAssertEqual(desk[a1].frame.origin, CGPoint(x: -50, y: 0))
+        XCTAssertEqual(desk[a3], sampleDesk[a3])
+    }
+
+    func testAMateFullyUnderTheDroppedPaneTakesItsPlace() {
+        let desk = dropping(a2, at: CGPoint(x: 490, y: 200))
+        XCTAssertEqual(desk[a3].frame.origin, sampleDesk[a2].frame.origin)
+        XCTAssertEqual(desk[a1], sampleDesk[a1])
+    }
+
+    /// Nobody drops at the exact pixel, so the place left behind is rarely free to the last point.
+    func testTradingPlacesDoesNotNeedAnExactDrop() {
+        let size = CGSize(width: 660, height: 442)
+        for offset in [CGPoint(x: 20, y: 10), CGPoint(x: -20, y: 10), CGPoint(x: 60, y: -40)] {
+            var desk = sampleDesk
+            desk.panes.removeAll { $0.id == a3 }
+            desk[a1].frame = CGRect(origin: .zero, size: size)
+            desk[a2].frame = CGRect(origin: CGPoint(x: 680, y: 0), size: size)
+            desk[b1].frame.origin.x = 5000
+            let start = desk
+            desk[a2].frame.origin = offset
+            desk.makeRoomForDropped(a2, since: start)
+            XCTAssertEqual(desk[a1].frame.origin, CGPoint(x: max(680, offset.x + 680), y: 0), "\(offset)")
+        }
+    }
+
+    func testThePlaceLeftInAnotherGroupIsNotOffered() {
+        var start = sampleDesk
+        start[b1].frame = CGRect(x: 1000, y: 0, width: 380, height: 170)
+        start[a2].groupID = groupB
+        var desk = start
+        desk[a2].frame.origin = CGPoint(x: 490, y: 200)
+        desk[a2].groupID = groupA
+        desk.makeRoomForDropped(a2, since: start)
+        XCTAssertNotEqual(desk[a3].frame.origin, start[a2].frame.origin)
+        XCTAssertEqual(desk.overlaps, [])
+    }
+
+    func testOtherGroupsMakeRoomWhenThisOneGrows() {
+        let desk = dropping(a1, at: CGPoint(x: 100, y: 0))
+        XCTAssertEqual([desk[a2].frame.minX, desk[a3].frame.minX], [580, 580])
+        XCTAssertEqual(desk[b1].frame.minX, 1040)
+    }
+
+    func testDroppingBesideAMateMovesNobody() {
+        let desk = dropping(a2, at: CGPoint(x: 465, y: 0))
+        XCTAssertEqual([desk[a1], desk[a3]], [sampleDesk[a1], sampleDesk[a3]])
+    }
+
+    func testLoosePanesMayStayOnTopOfEachOther() {
+        var desk = looseDesk(at: [.zero, CGPoint(x: 1000, y: 0)])
+        let start = desk
+        desk.panes[1].frame.origin = CGPoint(x: 50, y: 50)
+        let dropped = desk
+        desk.makeRoomForDropped(desk.panes[1].id, since: start)
+        XCTAssertEqual(desk, dropped)
+    }
+
+    func testNoDropInsideAGroupLeavesAMateCovered() {
+        for id in [a1, a2, a3] {
+            for x in stride(from: CGFloat(-300), through: 900, by: 70) {
+                for y in stride(from: CGFloat(-300), through: 500, by: 50) {
+                    let desk = dropping(id, at: CGPoint(x: x, y: y))
+                    let mates = Desk(panes: desk.panes(in: groupA), lastFolder: "/")
+                    XCTAssertEqual(mates.overlaps, [], "\(sampleDesk[id].title) em \(x), \(y)")
+                    XCTAssertEqual(desk[id].frame.origin, CGPoint(x: x, y: y))
+                }
+            }
+        }
+    }
+
+    /// Two mates may be closer than usual, side by side or in a desk from an older version.
+    func testMatesAwayFromTheDropKeepTheirPlace() {
+        var start = sampleDesk
+        start[a3].frame.origin.y = 175
+        var desk = start
+        desk[a1].frame.origin = CGPoint(x: 100, y: -250)
+        desk.makeRoomForDropped(a1, since: start)
+        XCTAssertEqual(desk[a2].frame.origin, CGPoint(x: 580, y: 0))
+        XCTAssertEqual(desk[a3], start[a3])
+    }
+
+    func testAMateThatMovesKeepsTheUsualSpaceFromTheOthers() {
+        var start = sampleDesk
+        start[a3].frame.origin = CGPoint(x: 965, y: 0)
+        start[b1].frame.origin.x = 5000
+        var desk = start
+        desk[a1].frame.origin.x = 85
+        desk.makeRoomForDropped(a1, since: start)
+        XCTAssertEqual([desk[a2].frame.minX, desk[a3].frame.minX], [565, 965])
+        desk = start
+        desk[a1].frame.origin.x = 100
+        desk.makeRoomForDropped(a1, since: start)
+        XCTAssertEqual([desk[a2].frame.minX, desk[a3].frame.minX], [580, 980])
+    }
+
+    func testAMateIsNeverPushedOverAnotherGroup() {
+        var start = sampleDesk
+        start[a1].frame = CGRect(x: 0, y: 0, width: 460, height: 590)
+        start[a2].frame = CGRect(x: 0, y: 610, width: 810, height: 150)
+        start[a3].frame = CGRect(x: 480, y: 0, width: 620, height: 580)
+        start[b1].frame = CGRect(x: 0, y: 870, width: 850, height: 320)
+        var desk = start
+        desk[a3].frame.origin = CGPoint(x: -320, y: 310)
+        desk.makeRoomForDropped(a3, since: start)
+        XCTAssertEqual(desk.overlaps, [])
+        XCTAssertEqual(desk[a3].frame.origin, CGPoint(x: -320, y: 310))
+    }
+
+    private func dropping(_ id: UUID, at point: CGPoint) -> Desk {
+        var desk = sampleDesk
+        desk[id].frame.origin = point
+        desk.makeRoomForDropped(id, since: sampleDesk)
+        return desk
+    }
+
     // MARK: Everyone else
 
     func testNewLoosePaneStaysOutOfTheEmptySpaceOfAGroup() throws {

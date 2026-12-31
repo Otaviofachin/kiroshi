@@ -58,11 +58,12 @@ O Kiroshi é um app de macOS que põe todos esses terminais numa mesa com zoom, 
 ### Terminais
 
 - Um terminal novo tem 80 colunas por 24 linhas. O zoom não muda colunas nem linhas; só o tamanho da janela muda.
-- Redimensiona por qualquer borda ou canto. Os vizinhos abrem espaço e voltam se você encolher no mesmo gesto.
+- Redimensiona por qualquer borda ou canto, que também se pega um pouco por fora. Os vizinhos abrem espaço e voltam se você encolher no mesmo gesto. A borda gruda onde um vizinho termina, ou no espaço normal até ele; longe disso, anda de 10 em 10.
+- **Um sobre o outro:** usar, arrastar ou redimensionar um terminal o traz para a frente, também de longe. Quando dois se sobrepõem, o menu oferece "Trazer para a frente" e "Enviar para trás". A ordem fica salva, e não entra no desfazer. Se o menu deixa o terminal em uso atrás de outro, ele perde o foco, e ao reabrir o app continua atrás e sem foco: ninguém digita num terminal escondido.
 - **Duplo clique no título amplia** o terminal para ocupar a mesa toda. Outro duplo clique, ou ⌘↩, devolve ao lugar. Esc não serve para isso no app real, porque é tecla de uso do Claude, do vim e de outros.
 - **Duplo clique no canto inferior direito**, o mesmo que redimensiona, aumenta o terminal no lugar, dentro do grupo, e os vizinhos abrem espaço. Outro duplo clique volta ao tamanho anterior e devolve os vizinhos, menos os que você moveu nesse meio-tempo. O tamanho maior é 1,6 vez o atual, com mínimo de 640 × 420. Redimensionar à mão passa a valer como o novo tamanho normal.
 - Ao lado do nome aparece a pasta atual, relativa à pasta de projetos: `loja-api`, `painel/src`.
-- Fechar um terminal com comando rodando pede confirmação.
+- Fecha com ⌘W, com o `×` do título ou saindo do shell (`exit` ou Ctrl+D). Com comando rodando, ⌘W e o `×` pedem confirmação. Se era o terminal em uso, o foco vai para o último usado do mesmo grupo.
 
 ### Botão +
 
@@ -76,7 +77,7 @@ O Kiroshi é um app de macOS que põe todos esses terminais numa mesa com zoom, 
 
 - Botão direito no terminal, ou `⋯`: criar grupo, mover para outro, tirar do grupo, renomear, duplicar, ampliar e fechar.
 - Shift + clique seleciona vários para agrupar de uma vez.
-- Arrastar para dentro ou para fora do grupo também funciona.
+- Arrastar para dentro ou para fora do grupo também funciona. Solto sobre outro do grupo, o terminal fica onde está e os outros abrem espaço; um que estava bem embaixo vai para o lugar que ele deixou, ou o mais perto possível. Fora de grupo, os terminais podem ficar um sobre o outro.
 - No grupo: novo terminal, renomear, pausar tudo, retomar tudo e desagrupar.
 - Um grupo sem terminais deixa de existir.
 - Desfazer vale para posição, tamanho, grupo e nome. Não vale para processos: um terminal fechado volta por "Reabrir o último fechado", com shell novo na mesma pasta.

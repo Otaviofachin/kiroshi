@@ -23,6 +23,8 @@ public enum DeskMetrics {
     public static let groupPadding: CGFloat = 20
     /// Between groups and loose panes. The height leaves room for the group name.
     static let groupSpacing = CGSize(width: 80, height: 110)
+    /// An edge this close to a neighbor lines up with it.
+    static let attraction: CGFloat = 8
     static let expansionFactor: CGFloat = 1.6
     static let minimumExpandedSize = CGSize(width: 640, height: 420)
 }
@@ -30,11 +32,27 @@ public enum DeskMetrics {
 extension Desk {
     /// Always computed from the desk as it was when the gesture began, so dragging back restores the neighbors.
     public func resizing(_ paneID: UUID, edges: ResizeEdges, by delta: CGSize) -> Desk {
-        let snappedDelta = CGSize(width: snapped(delta.width), height: snapped(delta.height))
-        guard let index = panes.firstIndex(where: { $0.id == paneID }), snappedDelta != .zero else { return self }
-        var desk = changingFrame(at: index, to: resizedFrame(panes[index].frame, edges: edges, by: snappedDelta))
+        guard let index = panes.firstIndex(where: { $0.id == paneID }) else { return self }
+        let movement = settledMovement(of: panes[index], edges: edges, by: delta)
+        guard movement != .zero else { return self }
+        var desk = changingFrame(at: index, to: resizedFrame(panes[index].frame, edges: edges, by: movement))
         desk.panes[index].expansion = nil
         return desk
+    }
+
+    private func settledMovement(of pane: Pane, edges: ResizeEdges, by delta: CGSize) -> CGSize {
+        let neighbors = panes(in: pane.groupID).filter { $0.id != pane.id }.map(\.frame)
+        let gap = pane.groupID == nil
+            ? DeskMetrics.groupSpacing
+            : CGSize(width: DeskMetrics.groupPadding, height: DeskMetrics.groupPadding)
+        func settled(_ movement: CGFloat, _ axis: Axis, back: ResizeEdges, front: ResizeEdges, gap: CGFloat) -> CGFloat {
+            guard !edges.isDisjoint(with: [back, front]) else { return 0 }
+            return settledEdge(of: pane.frame, movedBy: movement, axis, forward: edges.contains(front), among: neighbors, gap: gap)
+        }
+        return CGSize(
+            width: settled(delta.width, .horizontal, back: .left, front: .right, gap: gap.width),
+            height: settled(delta.height, .vertical, back: .top, front: .bottom, gap: gap.height)
+        )
     }
 
     /// Enlarges a pane where it is, or puts everything back.
@@ -139,6 +157,11 @@ private enum Axis {
     func length(_ rect: CGRect) -> CGFloat { self == .horizontal ? rect.width : rect.height }
     var crossing: Axis { self == .horizontal ? .vertical : .horizontal }
 
+    /// Whether one would hit the other when moving along this axis.
+    func cross(_ rect: CGRect, _ other: CGRect) -> Bool {
+        crossing.start(rect) < crossing.end(other) && crossing.end(rect) > crossing.start(other)
+    }
+
     func moving(_ rect: CGRect, to start: CGFloat) -> CGRect {
         var moved = rect
         if self == .horizontal { moved.origin.x = start } else { moved.origin.y = start }
@@ -172,9 +195,7 @@ private func push(
         }
     for index in onTheWay {
         let frame = blocks[index].frame
-        let blocking = obstacles.filter {
-            axis.crossing.start(frame) < axis.crossing.end($0) && axis.crossing.end(frame) > axis.crossing.start($0)
-        }
+        let blocking = obstacles.filter { axis.cross(frame, $0) }
         let start = blocking.reduce(axis.start(frame)) { position, obstacle in
             forward
                 ? max(position, axis.end(obstacle) + gap)
@@ -184,6 +205,25 @@ private func push(
         blocks[index].frame = axis.moving(frame, to: start)
         obstacles.append(blocks[index].frame)
     }
+}
+
+/// How far an edge really moves: to where a neighbor ends, to the usual gap from the one it faces, or along the grid.
+private func settledEdge(
+    of frame: CGRect,
+    movedBy movement: CGFloat,
+    _ axis: Axis,
+    forward: Bool,
+    among neighbors: [CGRect],
+    gap: CGFloat
+) -> CGFloat {
+    guard abs(movement) >= DeskMetrics.snap / 2 else { return 0 }
+    let edge = forward ? axis.end(frame) : axis.start(frame)
+    let wanted = edge + movement
+    let aligned = neighbors.map { forward ? axis.end($0) : axis.start($0) }
+    let facing = neighbors.filter { axis.cross(frame, $0) }.map { forward ? axis.start($0) - gap : axis.end($0) + gap }
+    let closest = (aligned + facing).min { abs($0 - wanted) < abs($1 - wanted) }
+    if let closest, abs(closest - wanted) <= DeskMetrics.attraction { return closest - edge }
+    return snapped(wanted) - edge
 }
 
 private func resizedFrame(_ frame: CGRect, edges: ResizeEdges, by delta: CGSize) -> CGRect {

@@ -127,14 +127,14 @@ final class DeskController {
     }
 
     func closePane(_ id: UUID) {
-        let reopenable = desk.closedPanes.map(\.id)
+        let reopenable = desk.closedPanes.map(\.id), groupID = desk.pane(id)?.groupID
         // What is closed can be reopened, and nothing about it changes from here on.
         if let session = sessions[id] { checkPrograms(in: session) }
         desk.closePane(id)
         reopenable.filter { id in !desk.closedPanes.contains { $0.id == id } }.forEach { conversation($0)?.remove() }
         selection.remove(id)
-        if focusedPaneID == id { focusedPaneID = nil }
         if enlargedPaneID == id { enlargedPaneID = nil }
+        if focusedPaneID == id { focusNext(in: groupID) }
         guard let shell = sessions.removeValue(forKey: id).flatMap(stop) else { return }
         Task { await endShells([shell]) }
     }
@@ -149,9 +149,20 @@ final class DeskController {
 
     /// Focuses a terminal where it is.
     func activate(_ id: UUID) {
-        guard focusedPaneID != id else { return }
-        focusedPaneID = id
-        desk.markUsed(id)
+        if focusedPaneID != id {
+            focusedPaneID = id
+            desk.markUsed(id)
+        }
+        desk.bringToFront([id])
+    }
+
+    /// After closing the one in use. Never goes to another group, which may be far away.
+    private func focusNext(in groupID: UUID?) {
+        focusedPaneID = nil
+        guard let next = desk.panes(in: groupID).max(by: { $0.lastUsed < $1.lastUsed }) else { return }
+        activate(next.id)
+        glideCount += 1
+        reveal(next.id)
     }
 
     /// Focuses a terminal and brings it into view.
@@ -188,20 +199,30 @@ final class DeskController {
     }
 
     func resize(_ id: UUID, edges: ResizeEdges, by delta: CGSize) {
+        desk.bringToFront([id])
         adoptFrames(from: (gestureStart ?? desk).resizing(id, edges: edges, by: delta))
     }
 
     func move(_ ids: [UUID], by delta: CGSize) {
         draggedPaneID = ids.count == 1 ? ids.first : nil
+        desk.bringToFront(ids)
         adoptFrames(from: (gestureStart ?? desk).moving(ids, by: delta))
     }
 
     /// A terminal dropped near a group joins it, and one taken far away leaves.
     func endGesture() {
-        if let draggedPaneID { announce(desk.dropPane(draggedPaneID)) }
+        if let draggedPaneID { drop(draggedPaneID) }
         draggedPaneID = nil
         if let gestureStart, desk.restoringLayout(from: gestureStart) != desk { remember(gestureStart) }
         gestureStart = nil
+    }
+
+    private func drop(_ id: UUID) {
+        announce(desk.dropPane(id))
+        guard let gestureStart else { return }
+        let dropped = desk
+        desk.makeRoomForDropped(id, since: gestureStart)
+        if desk != dropped { glideCount += 1 }
     }
 
     private func announce(_ change: GroupChange?) {
@@ -219,6 +240,23 @@ final class DeskController {
             desk.panes[index].frame = source.frame
             desk.panes[index].expansion = source.expansion
         }
+    }
+
+    // MARK: Order
+
+    func bringToFront(_ id: UUID) {
+        desk.bringToFront([id])
+        leaveCoveredTerminal()
+    }
+
+    func sendToBack(_ id: UUID) {
+        desk.sendToBack(id)
+        leaveCoveredTerminal()
+    }
+
+    /// Nobody types in a terminal that was just put behind another.
+    private func leaveCoveredTerminal() {
+        if let focusedPaneID, desk.isCovered(focusedPaneID) { clearFocus() }
     }
 
     // MARK: Groups

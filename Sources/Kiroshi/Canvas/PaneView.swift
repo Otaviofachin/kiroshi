@@ -23,9 +23,12 @@ final class PaneView: NSView {
     init(session: PaneSession, controller: DeskController) {
         self.session = session
         self.controller = controller
-        header = PaneHeaderView { [paneID = session.paneID] button in
-            paneMenu(paneID, controller).popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
-        }
+        header = PaneHeaderView(
+            showMenu: { [paneID = session.paneID] button in
+                paneMenu(paneID, controller).popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
+            },
+            close: { [paneID = session.paneID] in controller.requestClose(paneID) }
+        )
         resumeButton = ResumeButton { [paneID = session.paneID] in controller.resume(paneID) }
         handles = ResizeHandleView.allEdges.map { ResizeHandleView(edges: $0, paneID: session.paneID, controller: controller) }
         super.init(frame: CGRect(origin: .zero, size: PaneMetrics.defaultSize))
@@ -86,6 +89,11 @@ final class PaneView: NSView {
         hit.isDescendant(of: session.surface.view) || hit === resumeButton
     }
 
+    /// Closing a terminal is not using it.
+    func isCloseButton(_ hit: NSView) -> Bool {
+        hit === header.closeButton
+    }
+
     func refreshLastLine() {
         card.lastLine = session.surface.lastLine
     }
@@ -132,10 +140,18 @@ final class PaneView: NSView {
         )
         card.frame = bounds
         resumeButton.place(in: bounds)
-        handles.forEach { $0.place(in: bounds, scale: chromeScale) }
+        handles.forEach { $0.place(in: bounds, scale: chromeScale, hasTitle: !showsCard) }
         layer?.shadowPath = CGPath(
             roundedRect: bounds, cornerWidth: PaneMetrics.cornerRadius, cornerHeight: PaneMetrics.cornerRadius, transform: nil
         )
+    }
+
+    /// The handles reach a little past the borders, where the mouse would otherwise miss this view.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if let hit = super.hitTest(point) { return hit }
+        guard !isHidden, let superview else { return nil }
+        let local = convert(point, from: superview)
+        return handles.last { !$0.isHidden && $0.frame.contains(local) }
     }
 
     // MARK: Mouse on the title or on the card

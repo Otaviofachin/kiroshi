@@ -115,7 +115,8 @@ final class ShellProcessTests: XCTestCase {
         for stranger in [getpid(), 1, 0, -1, pid_t.max] { XCTAssertFalse(shell.process.isOpenedByShell(stranger), "\(stranger)") }
         kill(outer, SIGKILL)
         XCTAssertTrue(shell.wait { shell.process.line(to: inner) == [inner] })
-        XCTAssertEqual(shell.process.programs, [inner])
+        // It may still be listed for a moment after it dies.
+        XCTAssertTrue(shell.wait { shell.process.programs == [inner] })
     }
 
     func testKnowsWhichProgramHasTheKeyboard() throws {
