@@ -95,6 +95,7 @@ func paneMenu(_ id: UUID, _ controller: DeskController) -> NSMenu {
         + processItems(id, controller)
         + [.separator()]
         + groupingItems(id, controller)
+        + stackingItems(id, controller)
         + [
             .separator(),
             item("Renomear…") { controller.askToRenamePane(id) },
@@ -128,6 +129,15 @@ private func groupingItems(_ id: UUID, _ controller: DeskController) -> [NSMenuI
     return current == nil
         ? [item("Criar grupo…") { controller.askForNewGroup(with: [id]) }] + others
         : others + [item("Tirar do grupo") { controller.removeFromGroup(id) }]
+}
+
+/// Nothing to choose while no other terminal is over or under this one.
+private func stackingItems(_ id: UUID, _ controller: DeskController) -> [NSMenuItem] {
+    guard controller.enlargedPaneID == nil else { return [] }
+    var items: [NSMenuItem] = []
+    if controller.desk.isCovered(id) { items.append(item("Trazer para a frente") { controller.bringToFront(id) }) }
+    if controller.desk.isCovering(id) { items.append(item("Enviar para trás") { controller.sendToBack(id) }) }
+    return items.isEmpty ? [] : [.separator()] + items
 }
 
 func groupMenu(_ id: UUID, _ controller: DeskController) -> NSMenu {

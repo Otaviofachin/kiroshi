@@ -15,10 +15,10 @@ extension DeskController {
         programToResume(id)?.commandText
     }
 
-    /// Gives the keyboard back to the last terminal used, if it is in view.
+    /// Gives the keyboard back to the last terminal used, if it is in view and not behind another.
     func focusLastUsed() {
         let used = desk.panes.filter { $0.lastUsed > 0 }
-        guard let last = used.max(by: { $0.lastUsed < $1.lastUsed }) else { return }
+        guard let last = used.max(by: { $0.lastUsed < $1.lastUsed }), !desk.isCovered(last.id) else { return }
         let zoom = desk.camera.zoom
         let visibleSize = CGSize(width: viewport.width / zoom, height: viewport.height / zoom)
         if CGRect(origin: desk.camera.origin, size: visibleSize).intersects(last.frame) { activate(last.id) }

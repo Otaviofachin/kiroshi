@@ -1,13 +1,18 @@
 import AppKit
 import KiroshiCore
 
-/// Invisible strip over an edge or corner of a pane.
+/// Invisible strip over an edge or corner of a pane, inside and just outside of it.
 final class ResizeHandleView: NSView {
     static let allEdges: [ResizeEdges] = [
         .top, .bottom, .left, .right, [.top, .left], [.top, .right], [.bottom, .left], [.bottom, .right],
     ]
     private static let edgeThickness: CGFloat = 7
     private static let cornerSize: CGFloat = 18
+    private static let outerReach: CGFloat = 6
+    /// From afar, the strips of two neighbors still do not meet in the gap between them.
+    private static let largestOuterReach: CGFloat = 8
+    /// How far down the corner beside the close button goes, however much it grows from afar.
+    private static let spaceAboveTitleButtons: CGFloat = 11
 
     private let edges: ResizeEdges
     private let paneID: UUID
@@ -52,22 +57,25 @@ final class ResizeHandleView: NSView {
         mark.strokeColor = palette.secondary.cgColor
     }
 
-    func place(in area: CGRect, scale: CGFloat) {
+    func place(in pane: CGRect, scale: CGFloat, hasTitle: Bool) {
+        let outerReach = min(Self.largestOuterReach, Self.outerReach * scale)
+        let area = pane.insetBy(dx: -outerReach, dy: -outerReach)
         let isCorner = edges.isDisjoint(with: [.left, .right]) == edges.isDisjoint(with: [.top, .bottom])
-        let thickness = (isCorner ? Self.cornerSize : Self.edgeThickness) * scale
+        let thickness = (isCorner ? Self.cornerSize : Self.edgeThickness) * scale + outerReach
         let width = edges.isDisjoint(with: [.left, .right]) ? area.width : min(thickness, area.width / 3)
-        let height = edges.isDisjoint(with: [.top, .bottom]) ? area.height : min(thickness, area.height / 3)
+        var height = edges.isDisjoint(with: [.top, .bottom]) ? area.height : min(thickness, area.height / 3)
+        if hasTitle, edges == [.top, .right] { height = min(height, outerReach + Self.spaceAboveTitleButtons) }
         frame = CGRect(
             x: edges.contains(.right) ? area.maxX - width : area.minX,
             y: edges.contains(.bottom) ? area.maxY - height : area.minY,
             width: width,
             height: height
         )
-        if growsInPlace { drawMark(scale: scale) }
+        if growsInPlace { drawMark(scale: scale, inset: outerReach + 6 * scale) }
     }
 
-    private func drawMark(scale: CGFloat) {
-        let inset = 6 * scale, length = 7 * scale
+    private func drawMark(scale: CGFloat, inset: CGFloat) {
+        let length = 7 * scale
         let path = CGMutablePath()
         path.move(to: CGPoint(x: bounds.maxX - inset, y: bounds.maxY - inset - length))
         path.addLine(to: CGPoint(x: bounds.maxX - inset, y: bounds.maxY - inset))

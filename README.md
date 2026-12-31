@@ -44,6 +44,7 @@ cd kiroshi
 | Dar zoom | Pinça ou ⌘ + rolagem; ⌘0 mostra tudo |
 | Ocupar a janela toda | Duplo clique no título |
 | Agrupar | Botão direito no terminal |
+| Fechar um terminal | ⌘W, ou o **×** no título |
 | Ir ao próximo que espera você | ⇧⌘A |
 | Desfazer | ⌘Z |
 

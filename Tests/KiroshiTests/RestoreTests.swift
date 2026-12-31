@@ -133,6 +133,17 @@ final class RestoreTests: XCTestCase {
         XCTAssertEqual(controller.desk.camera.origin.x, 9000)
     }
 
+    func testATerminalSentToTheBackStaysThereWhenTheAppOpensAgain() {
+        var panes = [pane("A"), pane("B")]
+        panes[0].lastUsed = 5
+        panes[1].lastUsed = 9
+        panes[1].stackOrder = -1
+        open(panes)
+        controller.focusLastUsed()
+        XCTAssertEqual(controller.desk.panesFromBackToFront.map(\.id), [panes[1].id, panes[0].id])
+        XCTAssertNil(controller.focusedPaneID, "o teclado não vai para quem está escondido")
+    }
+
     // MARK: While running
 
     func testTheRunningCommandIsRemembered() {

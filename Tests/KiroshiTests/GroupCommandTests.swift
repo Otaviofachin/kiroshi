@@ -110,6 +110,57 @@ final class GroupCommandTests: XCTestCase {
         XCTAssertNil(controller.notice)
     }
 
+    func testDroppingOnAMateIsOneStepToUndo() throws {
+        controller.createGroup(with: [ids[0], ids[1]], name: "Feature")
+        let start = controller.desk, glides = controller.glideCount
+        let mate = try XCTUnwrap(start.pane(ids[0])?.frame), moved = try XCTUnwrap(start.pane(ids[1])?.frame)
+        controller.beginGesture()
+        controller.move([ids[1]], by: CGSize(width: mate.minX + 100 - moved.minX, height: mate.minY + 50 - moved.minY))
+        XCTAssertEqual(controller.desk.pane(ids[0])?.frame, mate, "Só abre espaço quando solta")
+        controller.endGesture()
+        let frames = [ids[0], ids[1]].compactMap { controller.desk.pane($0)?.frame }
+        XCTAssertTrue(frames[0].intersection(frames[1]).isEmpty, "\(frames)")
+        XCTAssertGreaterThan(controller.glideCount, glides)
+        controller.undo()
+        XCTAssertEqual(controller.desk.panes.map(\.frame), start.panes.map(\.frame))
+    }
+
+    func testAGroupIsRaisedAsAWhole() {
+        controller.createGroup(with: [ids[0], ids[1]], name: "Feature")
+        controller.activate(ids[2])
+        controller.beginGesture()
+        controller.move([ids[0], ids[1]], by: CGSize(width: 50, height: 0))
+        controller.endGesture()
+        XCTAssertEqual(controller.desk.panesFromBackToFront.map(\.id), [ids[2], ids[0], ids[1]])
+    }
+
+    // MARK: Closing
+
+    func testClosingTheTerminalInUseGoesToTheLastUsedOfItsGroup() throws {
+        controller.openPane()
+        let fourth = try XCTUnwrap(controller.desk.panes.last?.id)
+        controller.createGroup(with: [ids[0], ids[1], ids[2]], name: "Feature")
+        for id in [ids[1], ids[0], fourth, ids[2]] { controller.activate(id) }
+        controller.pan(by: CGSize(width: 20_000, height: 0))
+        controller.closePane(ids[2])
+        XCTAssertEqual(controller.focusedPaneID, ids[0])
+        let camera = controller.desk.camera, next = try XCTUnwrap(controller.desk.pane(ids[0])?.frame)
+        let visible = CGRect(origin: camera.origin, size: CGSize(
+            width: controller.viewport.width / camera.zoom, height: controller.viewport.height / camera.zoom
+        ))
+        XCTAssertTrue(visible.contains(next))
+        controller.closePane(ids[0])
+        controller.closePane(ids[1])
+        XCTAssertNil(controller.focusedPaneID, "Não pula para outro grupo")
+    }
+
+    func testClosingAnotherTerminalKeepsFocusAndCamera() {
+        let camera = controller.desk.camera
+        controller.closePane(ids[0])
+        XCTAssertEqual(controller.focusedPaneID, ids[2])
+        XCTAssertEqual(controller.desk.camera, camera)
+    }
+
     func testDuplicatingOpensAnotherShellInTheSameFolder() throws {
         controller.renamePane(ids[0], to: "Front")
         controller.duplicatePane(ids[0])

@@ -136,7 +136,7 @@ final class DeskView: NSView {
             if groupViews.updateValue(view, forKey: group.id) == nil { view.apply(palette) }
         }
         groupMembers = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, controller.visibleMembers(of: $0.id).map(\.id)) })
-        let paneOrder = controller.desk.panes.sorted { $0.lastUsed < $1.lastUsed }.compactMap { paneViews[$0.id] }
+        let paneOrder = controller.desk.panesFromBackToFront.compactMap { paneViews[$0.id] }
         let order: [NSView] = groups.compactMap { groupViews[$0.id] } + paneOrder
         if world.subviews != order { world.subviews = order }
     }
@@ -306,7 +306,7 @@ final class DeskView: NSView {
     /// The terminal keeps its clicks to itself, so they are noticed on the way in.
     private func focusTerminal(under hit: NSView) {
         guard !shown.camera.showsCards, !(hit is ResizeHandleView),
-              let pane = paneView(under: hit) else { return }
+              let pane = paneView(under: hit), !pane.isCloseButton(hit) else { return }
         controller.activate(pane.session.paneID)
         wantedResponder = pane.session.surface.focusTarget
         window?.makeFirstResponder(wantedResponder)

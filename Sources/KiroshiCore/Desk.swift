@@ -12,6 +12,8 @@ public struct Pane: Codable, Equatable, Identifiable, Sendable {
     public var groupID: UUID?
     public var frame: CGRect
     public var lastUsed: Int
+    /// Higher is closer to the user. Nil until the order is changed.
+    public var stackOrder: Int?
     /// Present while the pane is enlarged in place.
     public var expansion: Expansion?
     /// What the "run again" button does. Nil when nothing was running.
