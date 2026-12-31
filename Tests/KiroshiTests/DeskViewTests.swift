@@ -115,6 +115,137 @@ final class DeskViewTests: XCTestCase {
         XCTAssertFalse(controller.desk.camera.showsCards)
     }
 
+    // MARK: Opening with a double click
+
+    func testDoubleClickOnTheEmptyDeskOpensATerminalThere() async throws {
+        try await click(600, 700, times: 2)
+        XCTAssertEqual(controller.desk.panes.count, 3)
+        let opened = try XCTUnwrap(controller.desk.panes.last)
+        XCTAssertEqual(opened.frame.origin, CGPoint(x: 600, y: 700))
+        XCTAssertNil(opened.groupID)
+        XCTAssertEqual(controller.focusedPaneID, opened.id)
+        XCTAssertTrue(window.firstResponder === controller.sessions[opened.id]?.surface.focusTarget)
+    }
+
+    func testTwoSlowClicksOnTheEmptyDeskOpenNothing() async throws {
+        try await click(600, 700)
+        try await click(600, 700)
+        XCTAssertEqual(controller.desk.panes.map(\.id), ids)
+    }
+
+    func testDoubleClickOnTheMessageOpensTheFirstTerminal() async throws {
+        ids.forEach(controller.closePane)
+        try await settle()
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(window.contentView?.superview?.hitTest(NSPoint(x: 600, y: 400)) is NSTextField)
+        try await click(600, 400, times: 2)
+        XCTAssertEqual(controller.desk.panes.map(\.frame.origin), [CGPoint(x: 600, y: 400)])
+    }
+
+    func testTheMessageFitsInANarrowDesk() async throws {
+        window.setContentSize(NSSize(width: 420, height: 800))
+        ids.forEach(controller.closePane)
+        try await settle()
+        window.contentView?.layoutSubtreeIfNeeded()
+        let message = try XCTUnwrap(window.contentView?.subviews.compactMap { $0 as? NSTextField }.first)
+        XCTAssertTrue(message.stringValue.contains("dois cliques"), message.stringValue)
+        XCTAssertGreaterThanOrEqual(message.frame.minX, 0)
+        XCTAssertLessThanOrEqual(message.frame.maxX, 420)
+    }
+
+    func testDoubleClickInsideAGroupOpensTheTerminalInIt() async throws {
+        controller.createGroup(with: [ids[0]], name: "Feature")
+        try await Task.sleep(for: .milliseconds(260))
+        let area = onScreen(100, 330)
+        try await click(area.x, area.y, times: 2)
+        XCTAssertEqual(controller.desk.panes.count, 3)
+        XCTAssertEqual(controller.desk.panes.last?.groupID, controller.desk.groups[0].id)
+    }
+
+    func testDoubleClickOnTheGroupNameOpensNothing() async throws {
+        controller.createGroup(with: ids, name: "Feature")
+        try await Task.sleep(for: .milliseconds(260))
+        let title = onScreen(20, -12)
+        try await click(title.x, title.y, times: 2)
+        XCTAssertEqual(controller.desk.panes.map(\.id), ids)
+    }
+
+    func testDoubleClickOnACardOnlyOpensTheCard() async throws {
+        controller.zoom(by: 0.5, around: .zero)
+        try await settle()
+        try await click(60, 60, times: 2)
+        XCTAssertEqual(controller.desk.panes.map(\.id), ids)
+        XCTAssertEqual(controller.focusedPaneID, ids[0])
+    }
+
+    func testDoubleClickOnATerminalThatLeavesHalfwayOpensNothing() async throws {
+        try await click(200, 40)
+        controller.closePane(ids[0])
+        try await settle()
+        send(.leftMouseDown, CGPoint(x: 200, y: 40), clicks: 2)
+        send(.leftMouseUp, CGPoint(x: 200, y: 40), clicks: 2)
+        XCTAssertEqual(controller.desk.panes.map(\.id), [ids[1]])
+    }
+
+    func testDoubleClickOnANoticeOpensNothing() async throws {
+        controller.notify("Grupo desfeito, terminais mantidos")
+        try await settle()
+        window.contentView?.layoutSubtreeIfNeeded()
+        let notice = try XCTUnwrap(window.contentView?.subviews.compactMap { $0 as? NoticeView }.first)
+        try await click(notice.frame.minX + 6, notice.frame.midY, times: 2)
+        XCTAssertEqual(controller.desk.panes.map(\.id), ids)
+    }
+
+    func testDoubleClickAroundAnEnlargedTerminalOpensNothing() async throws {
+        controller.toggleEnlarged(ids[0])
+        try await Task.sleep(for: .milliseconds(260))
+        try await click(5, 400, times: 2)
+        XCTAssertEqual(controller.desk.panes.map(\.id), ids)
+        XCTAssertEqual(controller.enlargedPaneID, ids[0])
+    }
+
+    func testAShakyDoubleClickOpensWithoutMovingTheDesk() async throws {
+        let camera = controller.desk.camera
+        try await click(600, 700)
+        send(.leftMouseDown, CGPoint(x: 600, y: 700), clicks: 2)
+        send(.leftMouseDragged, CGPoint(x: 602, y: 702))
+        XCTAssertEqual(controller.desk.camera, camera)
+        send(.leftMouseUp, CGPoint(x: 602, y: 702), clicks: 2)
+        XCTAssertEqual(controller.desk.panes.count, 3)
+    }
+
+    func testDraggingOnTheSecondClickMovesTheDeskInstead() async throws {
+        let camera = controller.desk.camera
+        try await click(600, 600)
+        send(.leftMouseDown, CGPoint(x: 600, y: 600), clicks: 2)
+        send(.leftMouseDragged, CGPoint(x: 625, y: 590))
+        send(.leftMouseDragged, CGPoint(x: 650, y: 580))
+        send(.leftMouseUp, CGPoint(x: 650, y: 580))
+        XCTAssertEqual(controller.desk.panes.map(\.id), ids)
+        XCTAssertEqual(controller.desk.camera.origin, CGPoint(x: camera.origin.x - 50, y: camera.origin.y + 20))
+    }
+
+    func testAThirdClickLeavesTheKeyboardWithTheNewTerminal() async throws {
+        try await click(600, 700, times: 2)
+        let opened = try XCTUnwrap(controller.desk.panes.last?.id)
+        XCTAssertFalse(ids.contains(opened))
+        send(.leftMouseDown, CGPoint(x: 600, y: 700), clicks: 3)
+        send(.leftMouseUp, CGPoint(x: 600, y: 700), clicks: 3)
+        XCTAssertEqual(controller.focusedPaneID, opened)
+        XCTAssertEqual(controller.desk.panes.count, 3)
+    }
+
+    /// Shift and click selects terminals, and a miss lands on the desk.
+    func testDoubleClickWithShiftOpensNothing() async throws {
+        send(.leftMouseDown, CGPoint(x: 100, y: 35), modifiers: .shift)
+        for count in 1...2 {
+            send(.leftMouseDown, CGPoint(x: 600, y: 700), clicks: count, modifiers: .shift)
+            send(.leftMouseUp, CGPoint(x: 600, y: 700), clicks: count, modifiers: .shift)
+        }
+        XCTAssertEqual(controller.desk.panes.map(\.id), ids)
+        XCTAssertEqual(controller.selection, [ids[0]])
+    }
+
     // MARK: Groups
 
     func testShiftClickSelectsAndAPlainClickForgets() async throws {

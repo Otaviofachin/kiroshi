@@ -40,7 +40,7 @@ cd kiroshi
 
 | Para | Faça |
 |---|---|
-| Abrir um terminal | ⌘T, ou o **+**, que também guarda seus atalhos |
+| Abrir um terminal | ⌘T, duplo clique no fundo da mesa, ou o **+**, que também guarda seus atalhos |
 | Dar zoom | Pinça ou ⌘ + rolagem; ⌘0 mostra tudo |
 | Ocupar a janela toda | Duplo clique no título |
 | Agrupar | Botão direito no terminal |
