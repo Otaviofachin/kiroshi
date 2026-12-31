@@ -102,6 +102,7 @@ O botão "N esperando você" leva ao próximo da fila.
 - Voltam grupos, posições, tamanhos, nomes, pastas, zoom e tema.
 - Cada terminal abre um shell na pasta onde estava. **Nenhum comando roda sozinho.**
 - Onde havia comando rodando, aparece o botão "Rodar `npm run dev`". Um `cd pasta` no começo do comando, seguido de `&&` ou `;`, não entra no botão, porque o terminal já abre na pasta certa. Um comando entre parênteses volta inteiro, porque o `cd` de dentro não muda a pasta do terminal. Comando digitado com espaço na frente não é salvo, como no histórico do zsh. No Claude Code, "Retomar conversa".
+- Se o próprio programa disser como voltar, o botão vira "Retomar `codex`" e segue o que ele pediu. Parar o mouse sobre o botão mostra o comando inteiro.
 - O texto que estava na tela não é salvo, porque pode conter senhas e tokens.
 - "Retomar tudo" no grupo aciona os botões daquele grupo.
 - Pausar usa o mesmo mecanismo: encerra os processos e deixa o botão.
@@ -149,11 +150,12 @@ O SwiftTerm fica atrás de um protocolo próprio (`TerminalSurface`), usado em u
 
 ### De onde vem cada informação
 
-**Shell.** Cada terminal roda o shell de login do usuário. No zsh, o app aponta `ZDOTDIR` para um arquivo seu, que carrega a configuração normal do usuário e acrescenta três coisas:
+**Shell.** Cada terminal roda o shell de login do usuário. No zsh, o app aponta `ZDOTDIR` para um arquivo seu, que carrega a configuração normal do usuário e acrescenta quatro coisas:
 
 1. Aviso da pasta atual sempre que ela muda (OSC 7), menos dentro de `( )` e `$( )`, onde a pasta do terminal continua a mesma. Vai direto ao terminal, para não cair no arquivo de um comando com a saída redirecionada.
 2. Aviso de início e fim de comando, com código de saída (OSC 133). Se o comando usa um alias que cita `claude`, vai junto a versão expandida, que só serve para reconhecer a conversa e nunca é salva.
 3. Uma função `claude` que chama o `claude` de verdade com `--settings <arquivo do app>`. Ela não é criada se o usuário já tiver uma função com esse nome, e não interfere se ele passar o próprio `--settings`.
+4. Uma função `_kiroshi_resume`, que o botão digita para trazer de volta um programa que pediu isso.
 
 Cada aviso leva uma senha sorteada para aquele terminal, que só o shell conhece. Sem ela, um texto na tela ou um servidor acessado por `ssh` poderia se passar pelo shell e trocar o comando que o botão oferece para rodar.
 
@@ -172,6 +174,14 @@ Nenhum arquivo do usuário é alterado. Em outros shells o terminal funciona, ma
 O app só observa e nunca decide uma permissão. Os botões "Permitir" e "Negar" do protótipo representam a pergunta que o próprio Claude Code mostra no terminal.
 
 **Retomar conversa.** O arquivo passado em `--settings` tem um único hook, `SessionStart`, que grava o id da conversa em um arquivo do Kiroshi. Ele dispara ao abrir, retomar e limpar a conversa, então o id está sempre atual. O botão roda `claude --resume <id>`; sem id conhecido, roda `claude --continue`. As opções digitadas não são repetidas: o Claude Code já restaura o modelo da conversa, mas não opções como `--mcp-config`, `--add-dir` e `--dangerously-skip-permissions`. Os hooks do próprio usuário continuam valendo.
+
+**Retomar qualquer programa.** Um programa diz como voltar pelo Program Resume Protocol (OSC 7577, revisão 0.6), sem que o app precise conhecê-lo. O pedido vale mais que o comando digitado, e some quando o programa retira o pedido ou termina. O Claude Code ainda não usa esse aviso, por isso "Retomar conversa" continua existindo.
+
+- **Quem pode pedir.** O pedido vem assinado com uma segunda senha, em `OSC7577_TOKEN`. Ela é separada da senha do shell porque os programas precisam ler esta. Além da assinatura, o pedido tem de ser recente e vir de um processo daquele terminal.
+- **Vários programas abertos.** Há um pedido por processo, guardado enquanto ele estiver aberto, mesmo suspenso com Ctrl+Z ou em segundo plano. O botão usa o de quem está com o teclado, e isso quem diz é o sistema, não o texto digitado: `fg`, `%1` e um alias dão no mesmo. Se um programa roda dentro de outro, vale o de fora. Dentro do Claude Code nenhum pedido vale, porque o app já sabe retomar a conversa. Ao pausar, o app encerra também os suspensos que oferece retomar, para não abrir a mesma sessão duas vezes.
+- **Como volta.** Os argumentos nunca são digitados, porque o shell os leria como código. O app grava pasta e argumentos em `programs/<terminal>`, que só o usuário lê, e digita `_kiroshi_resume`. A função lê o arquivo, apaga e roda o programa. Os itens são separados pelo caractere nulo, o único que o nome de uma pasta não pode ter. Até o programa falar de novo, só ele pode mudar o que estava salvo. Se foi aberto por um script, o app o reconhece pelo nome.
+- **Quando não oferece.** Se a pasta pedida não existe mais, o app avisa e volta a oferecer o comando digitado. Quando o programa não pediu pasta, a que ele usava é só uma preferência. Fora do zsh não há `OSC7577_TOKEN`, então os programas nem pedem. O que foi aberto por um comando com espaço na frente nunca é salvo, nem depois de um `fg`.
+- **O que fica no arquivo da mesa.** Um campo opcional por terminal. Mesas antigas abrem sem mudança, e uma versão antiga do app ignora o campo.
 
 **Outras CLIs.** Sinal sonoro do terminal (bell) ou notificação por sequência de escape (OSC 9 e 777) viram "Esperando você" quando o terminal não está em foco. São ignorados em terminais que já usam o OSC 7501. Também são ignorados os avisos internos do plugin do Warp (`warp://`) e as barras de progresso (OSC 9;4), que não pedem atenção. "Pede permissão" só existe para ferramentas que avisem isso.
 
@@ -241,6 +251,7 @@ Botão direito, seleção múltipla, arrastar para dentro e para fora, lista lat
 Salvar e restaurar a mesa, botões de rodar de novo, pausar e retomar.
 
 - Dado um grupo com front e back rodando, quando fecho e abro o app, então os dois estão no lugar, na pasta certa e **sem nada rodando**, com o botão para rodar.
+- Dado um programa que disse como voltar, quando fecho e abro o app e clico em "Retomar", então ele abre com os argumentos que pediu, sem que o shell os interprete.
 - Dado um `state.json` corrompido, quando abro o app, então ele abre vazio, avisa e preserva o arquivo antigo.
 
 ### 4. Status

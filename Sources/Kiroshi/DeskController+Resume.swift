@@ -6,8 +6,13 @@ import KiroshiSystem
 extension DeskController {
     /// Title of the button over a terminal. Nil when there is nothing to offer.
     func resumeTitle(_ id: UUID) -> String? {
-        guard let session = sessions[id], !session.activity.isRunning else { return nil }
-        return desk.pane(id)?.resume?.buttonTitle ?? (session.isPaused ? "Abrir terminal" : nil)
+        guard let session = sessions[id], !session.activity.isRunning, session.programs.owners.isEmpty else { return nil }
+        return programToResume(id)?.buttonTitle ?? desk.pane(id)?.resume?.buttonTitle ?? (session.isPaused ? "Abrir terminal" : nil)
+    }
+
+    /// The whole command behind the button, when its title does not say it.
+    func resumeDetail(_ id: UUID) -> String? {
+        programToResume(id)?.commandText
     }
 
     /// Gives the keyboard back to the last terminal used, if it is in view.
@@ -46,7 +51,10 @@ extension DeskController {
     var runningCommands: [String] {
         desk.panes.compactMap { pane in
             guard let session = sessions[pane.id] else { return nil }
-            if let command = session.runningCommand { return "\(pane.title): \(singleLine(command))" }
+            if let command = session.runningCommand {
+                let text = command == resumeProgramCommand ? pane.program?.commandText : command
+                return "\(pane.title): \(singleLine(text ?? command))"
+            }
             return session.isBusy ? pane.title : nil
         }
     }
@@ -57,7 +65,9 @@ extension DeskController {
 
     private func runAgain(_ id: UUID) {
         guard let pane = desk.pane(id), let session = sessions[id], resumeTitle(id) != nil else { return }
-        let command = commandLine(toResume: pane)
+        let program = programToResume(id)
+        if let program, !handOver(program, to: session) { return }
+        let command = program == nil ? commandLine(toResume: pane) : resumeProgramCommand
         if session.isPaused {
             startSession(pane, running: command)
         } else if let command {

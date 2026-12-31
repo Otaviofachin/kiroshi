@@ -217,6 +217,17 @@ final class DeskViewTests: XCTestCase {
         ])
     }
 
+    /// Two conversations of the same program have the same title.
+    func testTheWholeCommandIsShownWhenThePointerRests() {
+        let button = ResumeButton {}, area = CGRect(x: 0, y: 0, width: 400, height: 300)
+        button.show("Retomar codex", detail: "codex resume 1", in: area)
+        XCTAssertEqual([button.title, button.toolTip], ["Retomar codex", "codex resume 1"])
+        button.show("Retomar codex", detail: "codex resume 2", in: area)
+        XCTAssertEqual(button.toolTip, "codex resume 2")
+        button.show("Rodar make", detail: nil, in: area)
+        XCTAssertEqual(button.toolTip, "Rodar make")
+    }
+
     func testTheResumeButtonIsNotDrawnOverACard() async throws {
         controller.createGroup(with: ids, name: "Feature")
         controller.pause(groupID: controller.desk.groups[0].id)

@@ -22,6 +22,11 @@ final class PaneSession {
     @ObservationIgnored private(set) var startedAt = Date.distantPast
     @ObservationIgnored private var isReady = false
     @ObservationIgnored private var pendingCommand: String?
+    /// Nil when the shell cannot bring programs back.
+    @ObservationIgnored private(set) var programFile: ProgramFile?
+    @ObservationIgnored var programs = ProgramRequests()
+    /// Time of the last request of each process.
+    @ObservationIgnored private var requestTimes: [pid_t: Int] = [:]
     /// How long a command waits for a shell that never says it is ready.
     @ObservationIgnored private let patience: Duration
 
@@ -37,7 +42,7 @@ final class PaneSession {
     var runningCommand: String? { activity.runningCommand }
 
     /// Whether the system has something to say that the shell may not.
-    var needsChecking: Bool { !isPaused && (!hasIntegration || runningCommand != nil) }
+    var needsChecking: Bool { !isPaused && (!hasIntegration || runningCommand != nil || !programs.owners.isEmpty) }
 
     var isBusy: Bool { !isPaused && surface.process?.isBusy == true }
 
@@ -45,6 +50,7 @@ final class PaneSession {
     func start(_ launch: ShellLaunch, folder: String, running command: String? = nil, at date: Date) {
         startedAt = date
         hasIntegration = launch.hasIntegration
+        programFile = launch.programFile
         pendingCommand = command
         if let command { note(.commandRequested(command), at: date) }
         showFolder(folder)
@@ -92,6 +98,13 @@ final class PaneSession {
         silentChecks = 0
     }
 
+    /// False when the same process has already said something later.
+    func takesTurn(_ report: ResumeReport) -> Bool {
+        guard report.time >= requestTimes[report.owner] ?? 0 else { return false }
+        requestTimes[report.owner] = report.time
+        return true
+    }
+
     func showFolder(_ folder: String) {
         folderLabel = KiroshiCore.folderLabel(
             path: folder,
@@ -105,7 +118,10 @@ final class PaneSession {
         guard !isPaused else { return nil }
         surface.onEvent = nil
         pendingCommand = nil
+        programFile?.remove()
         note(.paused, at: startedAt)
-        return surface.process?.ending
+        let owners = programs.owners.map(\.process)
+        programs = ProgramRequests()
+        return surface.process?.ending(with: owners)
     }
 }

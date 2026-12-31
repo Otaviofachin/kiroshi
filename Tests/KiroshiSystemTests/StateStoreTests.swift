@@ -48,6 +48,19 @@ final class StateStoreTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: savedAs, encoding: .utf8), newer)
     }
 
+    /// A desk saved before programs could ask to be brought back must not be taken as corrupted.
+    func testAFileWithoutProgramsStillOpens() throws {
+        let store = try makeStore()
+        var desk = sampleDesk()
+        try store.save(desk)
+        let saved = try String(contentsOf: store.file, encoding: .utf8)
+        // The keys come in any order, so it may be the first or the last one.
+        let program = try XCTUnwrap(saved.range(of: #","program":\{[^}]*\}|"program":\{[^}]*\},"#, options: .regularExpression))
+        try write(saved.replacingCharacters(in: program, with: ""), to: store.file)
+        desk.panes[1].program = nil
+        XCTAssertEqual(store.load(now: moment), .desk(desk))
+    }
+
     func testOnlyTheUserCanReadTheFile() throws {
         let store = try makeStore()
         try store.save(sampleDesk())
@@ -98,7 +111,7 @@ final class StateStoreTests: XCTestCase {
         return Desk(
             panes: [
                 Pane(id: paneID, title: "Front", folder: "/a", groupID: group.id, frame: frame, lastUsed: 2, expansion: expansion, resume: .command("npm run dev")),
-                Pane(id: neighbourID, title: "Claude", folder: "/b", frame: frame, resume: .conversation(id: nil)),
+                Pane(id: neighbourID, title: "Claude", folder: "/b", frame: frame, resume: .conversation(id: nil), program: ResumableProgram(arguments: ["codex", "resume", "0199"], folder: "/b")),
             ],
             groups: [group],
             shortcuts: [Shortcut(id: paneID, name: "Claude", command: "claude")],

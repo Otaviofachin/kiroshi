@@ -24,15 +24,21 @@ public enum ResumeAction: Codable, Equatable, Sendable {
 /// The shell reports only this much of a command, and half a command must not run.
 private let reportedCommandLimit = 2000
 
-/// Nil when the command should not be saved: a leading space asks for that, as in the shell history.
+/// A leading space asks for a command not to be saved, as in the shell history.
+public func isPrivate(_ command: String) -> Bool {
+    command.unicodeScalars.first == " "
+}
+
+/// Nil when the command should not be saved.
 /// - Parameter expanded: the command without aliases. Only tells what it opens, and is never saved.
 public func resumeAction(for typed: String, expanded: String? = nil) -> ResumeAction? {
-    guard let first = typed.unicodeScalars.first, first != " ", typed.unicodeScalars.count < reportedCommandLimit,
+    guard !isPrivate(typed), typed.unicodeScalars.count < reportedCommandLimit,
           !typed.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
     else { return nil }
     let command = droppingFolderChanges(typed).trimmingCharacters(in: .whitespaces)
     let words = SimpleCommand(startOf: command).words
-    guard !command.isEmpty, !["exit", "logout", "exec"].contains(words.first) else { return nil }
+    // What was suspended, as in `fg` or `%1`, means nothing to a new shell.
+    guard !command.isEmpty, !["exit", "logout", "exec", "fg"].contains(words.first), !command.hasPrefix("%") else { return nil }
     let conversation = words.first == "claude"
         ? conversation(openedBy: words)
         : conversation(openedBy: words, standingFor: expanded)
