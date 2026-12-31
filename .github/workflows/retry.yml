@@ -1,0 +1,43 @@
+name: Repetir sem Mac
+
+# Quando falta Mac no GitHub, o job é cancelado depois de 15 minutos na fila, sem rodar nenhum passo, e a execução
+# termina como falha. Aqui ela é repetida, até três vezes. Teste que falhou de verdade não é repetido.
+on:
+  workflow_run:
+    workflows: [macOS]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    name: Repete o que ficou sem Mac
+    # Uma execução cancelada por alguém ou por um push novo termina como "cancelled", não como "failure".
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          # Repetir uma execução antiga cancelaria a do push mais novo.
+          newest=$(gh api --method GET "repos/$GH_REPO/actions/workflows/$WORKFLOW_ID/runs" \
+            -f branch="$BRANCH" -f event="$EVENT" -f per_page=1 --jq '.workflow_runs[0].id')
+          if [[ "$newest" != "$RUN_ID" ]]; then
+            echo "A execução $newest já substituiu esta."
+            exit
+          fi
+          only_lacked_mac=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" --jq '
+            (.jobs | all(.conclusion != "failure"))
+            and (.jobs | any(.conclusion == "cancelled" and (.steps | length) == 0))')
+          if [[ "$only_lacked_mac" == true ]]; then
+            gh run rerun "$RUN_ID" --failed
+          else
+            echo "Algum passo falhou de verdade. Nada a repetir."
+          fi
