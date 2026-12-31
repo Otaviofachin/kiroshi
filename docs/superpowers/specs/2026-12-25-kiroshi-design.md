@@ -50,6 +50,7 @@ O Kiroshi é um app de macOS que põe todos esses terminais numa mesa com zoom, 
 ### Mesa
 
 - Arrastar o fundo move a mesa. A pinça ou ⌘ + rolagem dá zoom, de 15% a 160%.
+- **Duplo clique no fundo** abre um terminal no ponto clicado. No fundo de um grupo, abre dentro dele. Só vale se os dois cliques forem no fundo, e não faz nada com um terminal ampliado.
 - A rolagem move a mesa, exceto sobre o terminal em foco, onde rola o histórico dele.
 - **Abaixo de 70% de zoom**, cada terminal vira um cartão com nome, pasta, status e a última linha. Clicar no cartão leva até ele.
 - "Ver tudo" enquadra a mesa inteira.

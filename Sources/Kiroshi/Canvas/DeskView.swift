@@ -8,7 +8,7 @@ final class DeskView: NSView {
     private let controller: DeskController
     private let grid = DotGridView()
     private let world = WorldView()
-    private let emptyMessage = NSTextField(labelWithString: "Nenhum terminal aberto. Use ⌘T para abrir o primeiro.")
+    private let emptyMessage = NSTextField(labelWithString: "Nenhum terminal aberto. Dê dois cliques aqui ou use ⌘T.")
     private let notice: NoticeView
     private var paneViews: [UUID: PaneView] = [:]
     private var groupViews: [UUID: GroupView] = [:]
@@ -23,7 +23,9 @@ final class DeskView: NSView {
     private var eventMonitor: Any?
     private weak var wantedResponder: NSResponder?
     private var scrollBelongsToTerminal = false
-    private var lastDragLocation = NSPoint.zero
+    private var lastDragLocation: NSPoint?
+    private var firstClickWasOnDesk = false
+    private var opensTerminalOnRelease = false
     private var cardRefresh: Timer?
     private var sharpening: DispatchWorkItem?
 
@@ -272,7 +274,9 @@ final class DeskView: NSView {
             if focusedTerminalHasKeyboard, !event.modifierFlags.contains(.command) { controller.noteTyping() }
             return false
         }
-        guard let hit = viewUnderPointer(event) else { return false }
+        let hit = viewUnderPointer(event)
+        if event.type == .leftMouseDown, event.clickCount == 1 { firstClickWasOnDesk = hit === self || hit === emptyMessage }
+        guard let hit else { return false }
         switch event.type {
         case .scrollWheel, .magnify:
             return moveCamera(with: event, over: hit)
@@ -348,13 +352,15 @@ final class DeskView: NSView {
         guard let hit = viewUnderPointer(event), !hit.isDescendant(of: notice) else { return nil }
         if let pane = paneView(under: hit) { return paneMenu(pane.session.paneID, controller) }
         let point = world.convert(event.locationInWindow, from: nil)
-        if let group = groupViews.values.first(where: { !$0.isHidden && $0.frame.contains(point) }) {
-            return groupMenu(group.groupID, controller)
-        }
+        if let groupID = groupID(at: point) { return groupMenu(groupID, controller) }
         guard controller.enlargedPaneID == nil else { return nil }
         let menu = NSMenu()
         menu.items = newTerminalItems(controller, in: nil, near: point)
         return menu
+    }
+
+    private func groupID(at point: CGPoint) -> UUID? {
+        groupViews.values.first { !$0.isHidden && $0.frame.contains(point) }?.groupID
     }
 
     // MARK: Keyboard focus
@@ -375,19 +381,42 @@ final class DeskView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // The double click already opened a terminal, which keeps the keyboard.
+        if firstClickWasOnDesk, event.clickCount > 2 { return }
         controller.clearFocus()
         lastDragLocation = event.locationInWindow
+        opensTerminalOnRelease = isDoubleClickOnDesk(event)
         NSCursor.closedHand.set()
     }
 
     override func mouseDragged(with event: NSEvent) {
+        guard let lastDragLocation else { return }
         let location = event.locationInWindow
-        controller.pan(by: CGSize(width: location.x - lastDragLocation.x, height: lastDragLocation.y - location.y))
-        lastDragLocation = location
+        let distance = CGSize(width: location.x - lastDragLocation.x, height: lastDragLocation.y - location.y)
+        // A double click with a shaky hand is still a double click.
+        if opensTerminalOnRelease, hypot(distance.width, distance.height) < 4 { return }
+        opensTerminalOnRelease = false
+        controller.pan(by: distance)
+        self.lastDragLocation = location
     }
 
     override func mouseUp(with event: NSEvent) {
+        lastDragLocation = nil
         NSCursor.openHand.set()
+        guard opensTerminalOnRelease else { return }
+        opensTerminalOnRelease = false
+        openTerminal(at: event)
+    }
+
+    /// What was clicked first may leave, and the second click then lands on the desk without being meant for it.
+    private func isDoubleClickOnDesk(_ event: NSEvent) -> Bool {
+        event.clickCount == 2 && firstClickWasOnDesk && controller.enlargedPaneID == nil
+            && event.modifierFlags.isDisjoint(with: [.shift, .control, .option, .command])
+    }
+
+    private func openTerminal(at event: NSEvent) {
+        let point = world.convert(event.locationInWindow, from: nil)
+        controller.openPane(in: groupID(at: point), near: point)
     }
 
     /// Returns false when the event belongs to the focused terminal.
