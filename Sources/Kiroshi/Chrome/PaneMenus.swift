@@ -92,6 +92,8 @@ func paneMenu(_ id: UUID, _ controller: DeskController) -> NSMenu {
     }
     let isEnlarged = controller.enlargedPaneID == id
     menu.items = [item(isEnlarged ? "Voltar ao tamanho normal" : "Ampliar") { controller.toggleEnlarged(id) }, .separator()]
+        + processItems(id, controller)
+        + [.separator()]
         + groupingItems(id, controller)
         + [
             .separator(),
@@ -100,6 +102,22 @@ func paneMenu(_ id: UUID, _ controller: DeskController) -> NSMenu {
             item("Fechar") { controller.requestClose(id) },
         ]
     return menu
+}
+
+private func processItems(_ id: UUID, _ controller: DeskController) -> [NSMenuItem] {
+    let own = controller.resumeTitle(id) == nil
+        ? item("Pausar") { controller.pause(id) }
+        : item("Retomar") { controller.resume(id) }
+    guard let groupID = controller.desk.pane(id)?.groupID, controller.desk.panes(in: groupID).count > 1 else { return [own] }
+    return [own] + groupProcessItems(groupID, controller, pause: "Pausar todos do grupo", resume: "Retomar todos do grupo")
+}
+
+/// Both are offered while only some of the terminals are paused.
+private func groupProcessItems(_ id: UUID, _ controller: DeskController, pause: String, resume: String) -> [NSMenuItem] {
+    var items: [NSMenuItem] = []
+    if controller.canPause(groupID: id) { items.append(item(pause) { controller.pause(groupID: id) }) }
+    if controller.canResume(groupID: id) { items.append(item(resume) { controller.resumeAll(groupID: id) }) }
+    return items
 }
 
 private func groupingItems(_ id: UUID, _ controller: DeskController) -> [NSMenuItem] {
@@ -114,13 +132,12 @@ private func groupingItems(_ id: UUID, _ controller: DeskController) -> [NSMenuI
 
 func groupMenu(_ id: UUID, _ controller: DeskController) -> NSMenu {
     let menu = NSMenu()
-    var processItems: [NSMenuItem] = []
-    if controller.canPause(groupID: id) { processItems.append(item("Pausar tudo") { controller.pause(groupID: id) }) }
-    if controller.canResume(groupID: id) { processItems.append(item("Retomar tudo") { controller.resumeAll(groupID: id) }) }
-    menu.items = [item("Novo terminal no grupo", submenu: newTerminalItems(controller, in: id))] + processItems + [
-        .separator(),
-        item("Renomear…") { controller.askToRenameGroup(id) },
-        item("Desagrupar") { controller.ungroup(id) },
-    ]
+    menu.items = [item("Novo terminal no grupo", submenu: newTerminalItems(controller, in: id))]
+        + groupProcessItems(id, controller, pause: "Pausar tudo", resume: "Retomar tudo")
+        + [
+            .separator(),
+            item("Renomear…") { controller.askToRenameGroup(id) },
+            item("Desagrupar") { controller.ungroup(id) },
+        ]
     return menu
 }

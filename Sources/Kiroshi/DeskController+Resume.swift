@@ -41,9 +41,17 @@ extension DeskController {
         desk.panes(in: groupID).map(\.id).filter { resumeTitle($0) != nil }.forEach(runAgain)
     }
 
-    /// Ends the shells and keeps the terminals, each with a button to come back.
+    func pause(_ id: UUID) {
+        pause([id])
+    }
+
     func pause(groupID: UUID) {
-        let shells = desk.panes(in: groupID).compactMap { sessions[$0.id] }.compactMap(stop)
+        pause(desk.panes(in: groupID).map(\.id))
+    }
+
+    /// Ends the shells and keeps the terminals, each with a button to come back.
+    private func pause(_ ids: [UUID]) {
+        let shells = ids.compactMap { sessions[$0] }.compactMap(stop)
         Task { await endShells(shells) }
     }
 

@@ -74,7 +74,7 @@ O Kiroshi é um app de macOS que põe todos esses terminais numa mesa com zoom, 
 
 ### Grupos
 
-- Botão direito no terminal, ou `⋯`: criar grupo, mover para outro, tirar do grupo, renomear, duplicar, ampliar e fechar.
+- Botão direito no terminal, ou `⋯`: ampliar, pausar ou retomar, pausar ou retomar todos do grupo, criar grupo, mover para outro, tirar do grupo, renomear, duplicar e fechar.
 - Shift + clique seleciona vários para agrupar de uma vez.
 - Arrastar para dentro ou para fora do grupo também funciona.
 - No grupo: novo terminal, renomear, pausar tudo, retomar tudo e desagrupar.
@@ -105,7 +105,7 @@ O botão "N esperando você" leva ao próximo da fila.
 - Se o próprio programa disser como voltar, o botão vira "Retomar `codex`" e segue o que ele pediu. Parar o mouse sobre o botão mostra o comando inteiro.
 - O texto que estava na tela não é salvo, porque pode conter senhas e tokens.
 - "Retomar tudo" no grupo aciona os botões daquele grupo.
-- Pausar usa o mesmo mecanismo: encerra os processos e deixa o botão.
+- Pausar, um terminal ou o grupo inteiro, usa o mesmo mecanismo: encerra os processos e deixa o botão.
 
 ### Notificações
 
